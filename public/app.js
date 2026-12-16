@@ -9,7 +9,54 @@ $('query').addEventListener('input',()=>{$('externalSearch').href='https://www.g
 $('search').onclick=async()=>{const q=$('query').value.trim();if(!q)return alert('Enter an item keyword.');$('results').innerHTML='<p class="muted">Searching published PhilGEPS award records...</p>';try{const r=await api('/api/search-awards',{method:'POST',body:JSON.stringify({query:q,limit:50})});currentAwards=r.awards;$('results').innerHTML=`<h3>${r.count} published award record(s)</h3><p class="meta">${r.note}</p>`+(r.awards.length?r.awards.map((a,i)=>`<article class="result-card"><h3>${esc(a.project_title||'Untitled award')}</h3><div><b>${esc(a.awardee_name)}</b></div><div class="meta">${esc(a.procuring_entity||'Agency not stated')} · ${a.award_date?new Date(a.award_date).toLocaleDateString():'Date not stated'}</div><p class="amount">${money(a.contract_amount)} <span class="meta">total contract amount</span></p><div class="result-actions"><button class="smallbtn" onclick="saveAwardSupplier(${i})">Add awardee to supplier pool</button><a class="quiet" target="_blank" rel="noreferrer" href="https://www.google.com/search?q=${encodeURIComponent(a.awardee_name+' official website email contact address Philippines')}">Find public contact details ↗</a></div></article>`).join(''):'<div class="empty">No published matching awards found. Try shorter or alternate keywords. This is not proof that no government project history exists.</div>');}catch(e){$('results').innerHTML=`<p class="notice">${esc(e.message)} <a href="https://philgeps.ebizolution.net/open-data" target="_blank">Open PhilGEPS Open Data</a></p>`;}};
 window.saveAwardSupplier=async i=>{const a=currentAwards[i];$('sname').value=a.awardee_name;$('scategory').value='From PhilGEPS award search';$('snotes').value='Matched award: '+a.project_title+' | Agency: '+a.procuring_entity+' | Amount: '+money(a.contract_amount);document.querySelector('[data-tab="pool"]').click();};
 $('saveSupplier').onclick=async()=>{const body={business_name:$('sname').value,business_category:$('scategory').value,email:$('semail').value,phone:$('sphone').value,address:$('saddress').value,website:$('swebsite').value,contact_person:$('scontact').value,contact_source_url:$('ssource').value,notes:$('snotes').value,contact_verified:$('sverified').checked};try{await api('/api/suppliers',{method:'POST',body:JSON.stringify(body)});alert('Supplier saved.');loadPool();}catch(e){alert(e.message);}};
-async function loadPool(){try{const rows=await api('/api/suppliers');$('poolList').innerHTML=rows.length?rows.map(s=>`<article class="supplier-card"><h3>${esc(s.business_name)}</h3><div class="meta">${esc(s.business_category||'Uncategorized')} · ${s.contact_verified?'Verified contact':'Contact not verified'}</div><p>${esc(s.address||'Address not recorded')}<br>${esc(s.email||'No email')} · ${esc(s.phone||'No phone')}</p>${s.website?`<a href="${safeUrl(s.website)}" target="_blank">Website ↗</a>`:''} ${s.contact_source_url?`<a href="${safeUrl(s.contact_source_url)}" target="_blank">Contact source ↗</a>`:''}</article>`).join(''):'<div class="empty">No suppliers saved yet.</div>';}catch(e){$('poolList').innerHTML=`<p class="notice">${esc(e.message)}</p>`;}}
+
+async function loadPool(){
+  try {
+    const rows = await api('/api/suppliers');
+
+    $('poolList').innerHTML = rows.length
+      ? rows.map(s => `
+        <article class="supplier-card">
+          <h3>${esc(s.business_name)}</h3>
+          <div class="meta">
+            ${esc(s.business_category || 'Uncategorized')}
+            · ${s.contact_verified ? 'Verified contact' : 'Contact not verified'}
+          </div>
+          <p>
+            ${esc(s.address || 'Address not recorded')}<br>
+            ${esc(s.email || 'No email')} · ${esc(s.phone || 'No phone')}
+          </p>
+          ${s.website ? `<a href="${safeUrl(s.website)}" target="_blank">Website ↗</a>` : ''}
+          ${s.contact_source_url ? `<a href="${safeUrl(s.contact_source_url)}" target="_blank">Contact source ↗</a>` : ''}
+          <p>
+            <button class="smallbtn" onclick="deleteSupplier('${esc(s.id)}')">
+              Delete Supplier
+            </button>
+          </p>
+        </article>
+      `).join('')
+      : '<div class="empty">No suppliers saved yet.</div>';
+
+  } catch(e) {
+    $('poolList').innerHTML = `<p class="notice">${esc(e.message)}</p>`;
+  }
+}
+
+window.deleteSupplier = async function(id) {
+  if (!confirm('Are you sure you want to delete this supplier?')) return;
+
+  try {
+    await api('/api/suppliers/' + encodeURIComponent(id), {
+      method: 'DELETE'
+    });
+
+    alert('Supplier deleted successfully.');
+    loadPool();
+  } catch(e) {
+    alert('Delete failed: ' + e.message);
+  }
+};
+
 $('refreshPool').onclick=loadPool;
 $('savePrice').onclick=async()=>{const body={item_name:$('pitem').value,specifications:$('pspec').value,unit:$('punit').value,unit_price:$('pprice').value,price_type:$('ptype').value,source_name:$('psource').value,source_url:$('purl').value,observed_at:$('pdate').value};try{await api('/api/prices',{method:'POST',body:JSON.stringify(body)});alert('Price reference saved.');loadPrices();}catch(e){alert(e.message);}};
 $('loadPrices').onclick=loadPrices;
