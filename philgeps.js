@@ -5,7 +5,11 @@ const cheerio = require('cheerio');
 
 const BASE = 'https://philgeps.gov.ph';
 const SEARCH_URL = `${BASE}/Indexes/getAwardNotices`;
-const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.4)';
+const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.5)';
+
+// --------------------------------------------------
+// GENERAL UTILITIES
+// --------------------------------------------------
 
 function cleanText(value) {
   return String(value ?? '')
@@ -15,17 +19,51 @@ function cleanText(value) {
     .trim();
 }
 
+function normalizeLabel(value) {
+  return cleanText(value)
+    .replace(/:$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function isDisclaimer(value) {
+  const text = cleanText(value).toLowerCase();
+
+  return !text ||
+    text.includes('philgeps team is not responsible') ||
+    text.includes('typographical error or misinformation') ||
+    text === 'status' ||
+    text === 'published date' ||
+    text === 'view bid award notice';
+}
+
+function absoluteUrl(href) {
+  try {
+    return new URL(href, BASE).toString();
+  } catch {
+    return '';
+  }
+}
+
 function cookieHeader(headers) {
   let values = [];
+
   if (headers && typeof headers.getSetCookie === 'function') {
     values = headers.getSetCookie();
   } else if (headers) {
     const value = headers.get('set-cookie');
     if (value) values = [value];
   }
-  return values.map(v => String(v).split(';')[0])
-    .filter(Boolean).join('; ');
+
+  return values
+    .map(value => String(value).split(';')[0])
+    .filter(Boolean)
+    .join('; ');
 }
+
+// --------------------------------------------------
+// HTTP REQUEST
+// --------------------------------------------------
 
 async function request(url, options = {}) {
   const controller = new AbortController();
@@ -46,63 +84,65 @@ async function request(url, options = {}) {
     if (error.name === 'AbortError') {
       throw new Error(`PhilGEPS request timed out: ${url}`);
     }
+
     throw new Error(`PhilGEPS request failed: ${error.message}`);
   } finally {
     clearTimeout(timeout);
   }
 }
 
+// --------------------------------------------------
+// CSRF TOKEN
+// --------------------------------------------------
+
 function parseToken(html) {
   const $ = cheerio.load(html);
-  let token = $('input[name="_csrfToken"]').attr('value') ||
-    $('input[name="csrfToken"]').attr('value') || '';
+
+  let token =
+    $('input[name="_csrfToken"]').attr('value') ||
+    $('input[name="csrfToken"]').attr('value') ||
+    '';
 
   if (!token) {
     const match = String(html).match(
       /(?:_csrfToken|csrfToken)["']?\s*[:=]\s*["']([^"']+)/i
     );
+
     token = match?.[1] || '';
   }
+
   return token;
 }
 
-function isDisclaimer(value) {
-  const text = cleanText(value).toLowerCase();
-  return !text ||
-    text.includes('philgeps team is not responsible') ||
-    text.includes('typographical error or misinformation') ||
-    text === 'status' ||
-    text === 'published date' ||
-    text === 'view bid award notice';
-}
+// --------------------------------------------------
+// SEARCH RESULTS PARSER
+// --------------------------------------------------
 
-function absoluteUrl(href) {
-  try {
-    return new URL(href, BASE).toString();
-  } catch {
-    return '';
-  }
-}
-
-// Extract award search results using actual award detail links.
 function parseResults(html) {
   const $ = cheerio.load(html);
+
   const records = [];
   const seen = new Set();
 
   $('a[href*="viewAwardNotice"]').each((_, anchor) => {
     const href = $(anchor).attr('href') || '';
+
     const match = href.match(/viewAwardNotice\/(\d+)/i);
     if (!match) return;
 
     const awardNumber = match[1];
+
     if (seen.has(awardNumber)) return;
 
     const row = $(anchor).closest('tr');
     const cells = row.find('td').toArray();
+
     if (cells.length < 4) return;
 
-    const values = cells.map(cell => cleanText($(cell).text()));
+    const values = cells.map(cell =>
+      cleanText($(cell).text())
+    );
+
     const linkIndex = cells.findIndex(cell =>
       $(cell).find(`a[href*="${awardNumber}"]`).length > 0
     );
@@ -114,8 +154,14 @@ function parseResults(html) {
     const awardeeName = values[linkIndex + 3] || '';
     const awardDate = values[linkIndex + 4] || '';
 
-    if (isDisclaimer(projectTitle) || isDisclaimer(awardeeName)) return;
-    if (!projectTitle || !awardeeName) return;
+    if (
+      isDisclaimer(projectTitle) ||
+      isDisclaimer(awardeeName) ||
+      !projectTitle ||
+      !awardeeName
+    ) {
+      return;
+    }
 
     seen.add(awardNumber);
 
@@ -133,28 +179,32 @@ function parseResults(html) {
   return records;
 }
 
-function normalizeLabel(value) {
-  return cleanText(value)
-    .replace(/:$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
+// --------------------------------------------------
+// LABEL-BASED FIELD EXTRACTION
+// --------------------------------------------------
 
-// Find values from conventional HTML label/value rows.
 function findLabelValue($, labels) {
   const wanted = labels.map(normalizeLabel);
+
   let result = '';
 
   $('tr').each((_, row) => {
     if (result) return;
 
     const cells = $(row).children('th,td').toArray();
+
     if (cells.length < 2) return;
 
     for (let i = 0; i < cells.length - 1; i++) {
-      if (wanted.includes(normalizeLabel($(cells[i]).text()))) {
+      const label = normalizeLabel($(cells[i]).text());
+
+      if (wanted.includes(label)) {
         const value = cleanText($(cells[i + 1]).text());
-        if (value && !isDisclaimer(value)) result = value;
+
+        if (value && !isDisclaimer(value)) {
+          result = value;
+        }
+
         return;
       }
     }
@@ -166,6 +216,7 @@ function findLabelValue($, labels) {
     if (result) return;
 
     const node = $(element);
+
     const ownText = cleanText(
       node.clone().children().remove().end().text()
     );
@@ -180,8 +231,12 @@ function findLabelValue($, labels) {
 
     for (const candidate of candidates) {
       const value = cleanText(candidate.text());
-      if (value && !isDisclaimer(value) &&
-          !wanted.includes(normalizeLabel(value))) {
+
+      if (
+        value &&
+        !isDisclaimer(value) &&
+        !wanted.includes(normalizeLabel(value))
+      ) {
         result = value;
         return;
       }
@@ -191,13 +246,15 @@ function findLabelValue($, labels) {
   return result;
 }
 
-// Extract a field from flattened page text using known next labels.
-function valueAfterText(bodyText, label, stopLabels = []) {
-  const escape = s =>
-    s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// --------------------------------------------------
+// FLATTENED PAGE TEXT EXTRACTION
+// --------------------------------------------------
 
-  const stops = [
-    ...stopLabels,
+function valueAfterText(bodyText, label, stopLabels = []) {
+  const escape = value =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const commonStops = [
     'Award Notice Number',
     'Award Title',
     'Project Title',
@@ -220,10 +277,10 @@ function valueAfterText(bodyText, label, stopLabels = []) {
     'Published Date'
   ];
 
-  const uniqueStops = [...new Set(stops)]
-    .filter(s => normalizeLabel(s) !== normalizeLabel(label));
+  const stops = [...new Set([...stopLabels, ...commonStops])]
+    .filter(item => normalizeLabel(item) !== normalizeLabel(label));
 
-  const stopPattern = uniqueStops.map(escape).join('|');
+  const stopPattern = stops.map(escape).join('|');
 
   const regex = new RegExp(
     `${escape(label)}\\s*:\\s*([\\s\\S]*?)(?=\\s+(?:${stopPattern})\\s*:|$)`,
@@ -231,25 +288,97 @@ function valueAfterText(bodyText, label, stopLabels = []) {
   );
 
   const match = bodyText.match(regex);
+
   return cleanText(match?.[1] || '');
 }
 
 function getField($, bodyText, labels, stops = []) {
   for (const label of labels) {
     const value = valueAfterText(bodyText, label, stops);
-    if (value && !isDisclaimer(value)) return value;
+
+    if (value && !isDisclaimer(value)) {
+      return value;
+    }
   }
 
   for (const label of labels) {
     const value = findLabelValue($, [label]);
-    if (value && !isDisclaimer(value)) return value;
+
+    if (value && !isDisclaimer(value)) {
+      return value;
+    }
   }
 
   return '';
 }
 
+// --------------------------------------------------
+// PROCURING ENTITY HEADING DETECTION
+// --------------------------------------------------
+
+function extractProcuringEntity($, bodyText) {
+  // First try standard labelled fields.
+  const labelled = findLabelValue($, [
+    'Procuring Entity',
+    'Procuring Agency',
+    'Procuring Office'
+  ]);
+
+  if (
+    labelled &&
+    !isDisclaimer(labelled) &&
+    !/^procuring entity$/i.test(labelled)
+  ) {
+    return labelled;
+  }
+
+  // Detect agency names in page headings.
+  const candidates = [];
+
+  $('h1,h2,h3,h4,h5,strong,b').each((_, element) => {
+    const value = cleanText($(element).text());
+
+    if (
+      value.length >= 8 &&
+      value.length <= 250 &&
+      !/PS-PhilGEPS View|View Bid Award Notice/i.test(value)
+    ) {
+      candidates.push(value);
+    }
+  });
+
+  const agencyPattern =
+    /\b(PROCUREMENT CENTER|PROCUREMENT SERVICE|DEPARTMENT|OFFICE OF|BUREAU OF|CITY GOVERNMENT|MUNICIPAL GOVERNMENT|PROVINCIAL GOVERNMENT|UNIVERSITY|POLYTECHNIC|AUTHORITY|COMMISSION|HOSPITAL|ARMED FORCES|PHILIPPINE [A-Z ]+)\b/i;
+
+  // Prefer the longest matching heading because agency names
+  // can be split across two lines in the page design.
+  const heading = candidates
+    .filter(value => agencyPattern.test(value))
+    .sort((a, b) => b.length - a.length)[0];
+
+  if (heading) {
+    return heading;
+  }
+
+  // Search visible text for an agency name if headings are unavailable.
+  const textMatch = bodyText.match(
+    /((?:DEPARTMENT|OFFICE|BUREAU|PHILIPPINE|CITY GOVERNMENT|MUNICIPAL GOVERNMENT|PROVINCIAL GOVERNMENT)[A-Z0-9 ,.'&()-]{5,180}(?:CENTER|SERVICE|OFFICE|AGENCY|GOVERNMENT|PHILIPPINES|PROCUREMENT SERVICE))/i
+  );
+
+  if (textMatch) {
+    return cleanText(textMatch[1]);
+  }
+
+  return '';
+}
+
+// --------------------------------------------------
+// AMOUNT AND DATE PARSING
+// --------------------------------------------------
+
 function parsePhpAmount(text) {
   const value = cleanText(text).replace(/,/g, '');
+
   const match = value.match(
     /(?:PHP|Php|₱)?\s*([0-9]+(?:\.[0-9]{1,2})?)/i
   );
@@ -257,43 +386,77 @@ function parsePhpAmount(text) {
   if (!match) return null;
 
   const amount = Number(match[1]);
-  return Number.isFinite(amount) && amount > 0 ? amount : null;
+
+  return Number.isFinite(amount) && amount > 0
+    ? amount
+    : null;
 }
 
 function parsePhilGEPSDate(text) {
   const value = cleanText(text);
+
   if (!value) return null;
 
+  // DD-MMM-YYYY
   let match = value.match(
     /(\d{1,2})-([A-Za-z]{3})-(\d{4})/
   );
 
   if (match) {
     const months = {
-      jan: '01', feb: '02', mar: '03', apr: '04',
-      may: '05', jun: '06', jul: '07', aug: '08',
-      sep: '09', oct: '10', nov: '11', dec: '12'
+      jan: '01',
+      feb: '02',
+      mar: '03',
+      apr: '04',
+      may: '05',
+      jun: '06',
+      jul: '07',
+      aug: '08',
+      sep: '09',
+      oct: '10',
+      nov: '11',
+      dec: '12'
     };
 
     const month = months[match[2].toLowerCase()];
+
     return month
       ? `${match[3]}-${month}-${match[1].padStart(2, '0')}`
       : null;
   }
 
+  // YYYY-MM-DD
   match = value.match(/(\d{4})-(\d{2})-(\d{2})/);
-  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  }
+
+  // DD/MM/YYYY
+  match = value.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+
+  if (match) {
+    return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+  }
+
+  return null;
 }
+
+// --------------------------------------------------
+// LINE ITEM EXTRACTION
+// --------------------------------------------------
 
 function parseLineItems($) {
   const items = [];
 
   $('table tr').each((_, row) => {
-    const cells = $(row).find('th,td')
+    const cells = $(row)
+      .find('th,td')
       .toArray()
       .map(cell => cleanText($(cell).text()));
 
     if (cells.length < 6) return;
+
     if (!/^\d+$/.test(cells[0])) return;
     if (!/^\d{6,}$/.test(cells[1])) return;
 
@@ -310,29 +473,64 @@ function parseLineItems($) {
   return items;
 }
 
+// --------------------------------------------------
+// AWARD DETAIL PARSER
+// --------------------------------------------------
+
 function parseDetail(html, baseRecord = {}) {
   const $ = cheerio.load(html);
+
   const bodyText = cleanText($('body').text());
 
   const awardNumber =
     bodyText.match(/Award Notice Number\s*:?\s*(\d+)/i)?.[1] ||
-    String(baseRecord.award_number || baseRecord.philgeps_award_id || '');
+    String(
+      baseRecord.award_number ||
+      baseRecord.philgeps_award_id ||
+      ''
+    );
 
-  // Extract contract amount and ABC independently.
+  const procuringEntity =
+    extractProcuringEntity($, bodyText);
+
+  const awardee = getField(
+    $,
+    bodyText,
+    ['Awardee', 'Awardee Name'],
+    ['Address', 'Awardee Contact Person']
+  ) || baseRecord.awardee_name || '';
+
+  const address = getField(
+    $,
+    bodyText,
+    ['Address', 'Awardee Address'],
+    ['Awardee Contact Person', 'Corporate Title']
+  );
+
+  const contactPerson = getField(
+    $,
+    bodyText,
+    ['Awardee Contact Person', 'Contact Person'],
+    ['Corporate Title', 'Line Item Details']
+  );
+
   const contractRaw = getField(
-    $, bodyText,
+    $,
+    bodyText,
     ['Contract Amount', 'Award Amount'],
     ['Award Date', 'Approved Budget for the Contract']
   );
 
   const budgetRaw = getField(
-    $, bodyText,
+    $,
+    bodyText,
     ['Approved Budget for the Contract', 'ABC'],
     ['Mode Of Procurement', 'Classification']
   );
 
   const awardDateRaw = getField(
-    $, bodyText,
+    $,
+    bodyText,
     ['Award Date'],
     ['Published Date', 'Date Last Updated']
   );
@@ -341,53 +539,35 @@ function parseDetail(html, baseRecord = {}) {
   const approvedBudget = parsePhpAmount(budgetRaw);
   const awardDate = parsePhilGEPSDate(awardDateRaw);
 
-  const procuringEntity = getField(
-    $, bodyText,
-    ['Procuring Entity', 'Procuring Agency'],
-    ['Awardee', 'Address']
-  );
-
-  const awardee = getField(
-    $, bodyText,
-    ['Awardee', 'Awardee Name'],
-    ['Address', 'Awardee Contact Person']
-  ) || baseRecord.awardee_name || '';
-
-  const address = getField(
-    $, bodyText,
-    ['Address', 'Awardee Address'],
-    ['Awardee Contact Person', 'Corporate Title']
-  );
-
-  const contactPerson = getField(
-    $, bodyText,
-    ['Awardee Contact Person', 'Contact Person'],
-    ['Corporate Title', 'Line Item Details']
-  );
-
   const brand = getField(
-    $, bodyText,
+    $,
+    bodyText,
     ['Brand Name'],
     ['Model', 'Contact Person']
   );
 
   const model = getField(
-    $, bodyText,
+    $,
+    bodyText,
     ['Model'],
     ['Contact Person', 'Created By']
   );
 
   const explicitTitle = getField(
-    $, bodyText,
+    $,
+    bodyText,
     ['Award Title', 'Project Title'],
     ['Awardee', 'Contract Amount']
   );
 
-  // Some PhilGEPS notices show the item title under Brand Name or Model.
-  // Never use the contract amount as a project title.
-  let projectTitle = explicitTitle || brand || model ||
-    baseRecord.project_title || '';
+  let projectTitle =
+    explicitTitle ||
+    brand ||
+    model ||
+    baseRecord.project_title ||
+    '';
 
+  // Do not let an amount become the project title.
   if (/^(PHP|Php|₱)\s*[\d,.]+$/i.test(projectTitle)) {
     projectTitle = brand || model || '';
   }
@@ -402,61 +582,84 @@ function parseDetail(html, baseRecord = {}) {
   }
 
   const status = getField(
-    $, bodyText, ['Status'],
+    $,
+    bodyText,
+    ['Status'],
     ['Notice Reference Number', 'Control Number', 'Approved Budget']
   );
 
   const procurementMode = getField(
-    $, bodyText, ['Mode Of Procurement', 'Mode of Procurement'],
+    $,
+    bodyText,
+    ['Mode Of Procurement', 'Mode of Procurement'],
     ['Classification']
   );
 
   const classification = getField(
-    $, bodyText, ['Classification'],
+    $,
+    bodyText,
+    ['Classification'],
     ['Business Category']
   );
 
   const businessCategory = getField(
-    $, bodyText, ['Business Category'],
+    $,
+    bodyText,
+    ['Business Category'],
     ['Applicable Procurement Rules']
   );
 
   const sourceOfFund = getField(
-    $, bodyText, ['Source of Fund'],
+    $,
+    bodyText,
+    ['Source of Fund'],
     ['Delivery/Project Location']
   );
 
   const deliveryLocation = getField(
-    $, bodyText, ['Delivery/Project Location'],
+    $,
+    bodyText,
+    ['Delivery/Project Location'],
     ['Period of Contract']
   );
 
-  const sourceUrl = baseRecord.source_url ||
+  const sourceUrl =
+    baseRecord.source_url ||
     `${BASE}/Indexes/viewAwardNotice/${encodeURIComponent(awardNumber)}`;
 
   return {
     ...baseRecord,
+
     philgeps_award_id: awardNumber,
     award_number: awardNumber,
+
     project_title: projectTitle,
     procuring_entity: procuringEntity,
     awardee_name: awardee,
+
     supplier_address: address,
     supplier_contact_person: contactPerson,
+
     contract_amount: contractAmount,
     approved_budget: approvedBudget,
     currency: 'PHP',
+
     award_date: awardDate,
     status: status || 'Published',
+
     procurement_mode: procurementMode,
     classification,
     business_category: businessCategory,
     source_of_fund: sourceOfFund,
     delivery_location: deliveryLocation,
+
     brand,
     model,
+
     line_items: lineItems,
+
     source_url: sourceUrl,
+
     raw_record: {
       extracted_from: sourceUrl,
       line_items: lineItems
@@ -464,14 +667,21 @@ function parseDetail(html, baseRecord = {}) {
   };
 }
 
+// --------------------------------------------------
+// SEARCH PHILGEPS AWARD NOTICES
+// --------------------------------------------------
+
 async function searchAwardNotices(filters = {}) {
   const first = await request(SEARCH_URL);
 
   if (!first.ok) {
-    throw new Error(`PhilGEPS search page returned HTTP ${first.status}`);
+    throw new Error(
+      `PhilGEPS search page returned HTTP ${first.status}`
+    );
   }
 
   const html = await first.text();
+
   const token = parseToken(html);
 
   if (!token) {
@@ -484,6 +694,7 @@ async function searchAwardNotices(filters = {}) {
 
   const form = new URLSearchParams({
     _csrfToken: token,
+
     searchAwardNoticeNo: filters.awardNoticeNumber || '',
     searchRefNo: filters.referenceNumber || '',
     searchLineItem: filters.query || '',
@@ -494,39 +705,53 @@ async function searchAwardNotices(filters = {}) {
 
   const result = await request(SEARCH_URL, {
     method: 'POST',
+
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
       Origin: BASE,
       Referer: SEARCH_URL,
       ...(cookies ? { Cookie: cookies } : {})
     },
+
     body: form.toString()
   });
 
   if (!result.ok) {
-    throw new Error(`PhilGEPS award search returned HTTP ${result.status}`);
+    throw new Error(
+      `PhilGEPS award search returned HTTP ${result.status}`
+    );
   }
 
   const resultHtml = await result.text();
+
   const records = parseResults(resultHtml);
 
   return {
     records,
-    total: resultHtml.match(/of\s+([\d,]+)\s+total/i)?.[1] || null,
+    total:
+      resultHtml.match(/of\s+([\d,]+)\s+total/i)?.[1] || null,
     html: resultHtml
   };
 }
 
+// --------------------------------------------------
+// GET INDIVIDUAL AWARD DETAIL
+// --------------------------------------------------
+
 async function getAwardDetail(awardNumber, sourceUrl) {
   if (!awardNumber && !sourceUrl) {
-    throw new Error('An award number or source URL is required.');
+    throw new Error(
+      'An award number or source URL is required.'
+    );
   }
 
   const url = sourceUrl ||
     `${BASE}/Indexes/viewAwardNotice/${encodeURIComponent(awardNumber)}`;
 
   const response = await request(url, {
-    headers: { Referer: SEARCH_URL }
+    headers: {
+      Referer: SEARCH_URL
+    }
   });
 
   if (!response.ok) {
@@ -542,6 +767,10 @@ async function getAwardDetail(awardNumber, sourceUrl) {
     source_url: url
   });
 }
+
+// --------------------------------------------------
+// MODULE EXPORTS
+// --------------------------------------------------
 
 module.exports = {
   searchAwardNotices,
