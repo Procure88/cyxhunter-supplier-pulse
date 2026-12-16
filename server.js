@@ -118,7 +118,32 @@ app.post('/api/suppliers', async (req,res) => {
     : await supabase.from('suppliers').insert(row).select().single();
   if (result.error) return res.status(500).json({error:result.error.message});
   res.json(result.data);
+}); 
+app.delete('/api/suppliers/:id', async (req, res) => {
+  if (!dbRequired(res)) return;
+
+  const id = clean(req.params.id);
+  if (!id) {
+    return res.status(400).json({ error: 'Supplier ID is required.' });
+  }
+
+  const { data, error } = await supabase
+    .from('suppliers')
+    .delete()
+    .eq('id', id)
+    .select('id');
+
+  if (error) {
+    return res.status(500).json({ error: error.message });
+  }
+
+  if (!data || data.length === 0) {
+    return res.status(404).json({ error: 'Supplier not found.' });
+  }
+
+  res.json({ success: true, message: 'Supplier deleted successfully.' });
 });
+
 app.post('/api/prices', async (req,res) => {
   if (!dbRequired(res)) return;
   const b=req.body;
