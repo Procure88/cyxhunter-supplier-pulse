@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: cyxhunter-supplier-pulse
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: PHILGEPS_API_BASE
+        value: https://philgeps.ebizolution.net/api/v1

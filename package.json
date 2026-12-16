@@ -1,0 +1,17 @@
+{
+  "name": "cyxhunter-supplier-pulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Philippine government supplier discovery and price intelligence MVP",
+  "scripts": {"start": "node server.js", "dev": "node --watch server.js"},
+  "engines": {"node": ">=20"},
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "express": "^4.21.2",
+    "mammoth": "^1.9.0",
+    "multer": "^1.4.5-lts.1",
+    "pdf-parse": "^1.1.1",
+    "tesseract.js": "^6.0.1",
+    "xlsx": "^0.18.5"
+  }
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cyxhunter Supplier Pulse</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><div class="brand">CYXHUNTER <span>SUPPLIER PULSE</span></div><div class="tag">Government Supplier Discovery & Price Intelligence</div></header>
+<main>
+<section class="hero"><div><p class="eyebrow">PROCUREMENT RESEARCH WORKSPACE</p><h1>Find suppliers.<br><em>Verify their track record.</em></h1><p>Upload procurement specifications, search published government awards, build a supplier pool and compare price evidence.</p></div><div class="hero-stat"><strong>PH</strong><span>Philippine procurement focus</span></div></section>
+<nav><button class="tab active" data-tab="discover">Supplier Discovery</button><button class="tab" data-tab="pool">Supplier Pool</button><button class="tab" data-tab="prices">Price Intelligence</button></nav>
+<section id="discover" class="panel">
+<div class="section-head"><div><p class="eyebrow">01 / REQUIREMENTS</p><h2>Upload item specifications</h2></div><span class="pill">PDF · DOCX · XLSX · IMAGE</span></div>
+<div class="uploadbox"><input id="file" type="file" accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp"><button id="extract">Extract specifications</button><p id="filemsg" class="muted">Upload an RFQ, technical specification or item description.</p></div>
+<label>Item / product keywords</label><input id="query" placeholder="e.g. thermal printer, 80mm, USB + Ethernet">
+<label>Technical specifications / extracted text</label><textarea id="specs" rows="5" placeholder="Paste or edit technical specifications here..."></textarea>
+<div class="actions"><button class="primary" id="search">Search PhilGEPS award history</button><a class="quiet" id="externalSearch" target="_blank" rel="noreferrer">Open public supplier web search ↗</a></div>
+<p class="notice">Search results show published awards matching the keyword. Supplier contact information is not supplied by the PhilGEPS awards API; use the public business-search links and verify details before saving.</p>
+<div id="results"></div></section>
+<section id="pool" class="panel hidden"><div class="section-head"><div><p class="eyebrow">02 / DATABASE</p><h2>Supplier database pool</h2></div><button id="refreshPool">Refresh pool</button></div>
+<div class="formgrid"><input id="sname" placeholder="Business / supplier name"><input id="scategory" placeholder="Category"><input id="semail" placeholder="Email address"><input id="sphone" placeholder="Contact number"><input id="saddress" placeholder="Business address"><input id="swebsite" placeholder="Website"><input id="scontact" placeholder="Contact person (publicly listed)"><input id="ssource" placeholder="Source URL for contact details"><textarea id="snotes" placeholder="Notes" rows="2"></textarea></div><label class="check"><input type="checkbox" id="sverified"> I have independently verified these contact details</label><button class="primary" id="saveSupplier">Save supplier</button><div id="poolList"></div></section>
+<section id="prices" class="panel hidden"><div class="section-head"><div><p class="eyebrow">03 / PRICE EVIDENCE</p><h2>Market price references</h2></div></div>
+<div class="formgrid"><input id="pitem" placeholder="Item name"><input id="pspec" placeholder="Specifications / model"><input id="punit" placeholder="Unit (pc, set, lot)"><input id="pprice" type="number" min="0" step=".01" placeholder="Unit price (PHP)"><input id="ptype" placeholder="Evidence type (quotation, catalogue, etc.)"><input id="psource" placeholder="Source / supplier"><input id="purl" placeholder="Source URL"><input id="pdate" type="date"></div><button class="primary" id="savePrice">Save price reference</button>
+<div class="searchline"><input id="priceQuery" placeholder="Search saved item price references"><button id="loadPrices">Compare prices</button></div><div id="priceResults"></div></section>
+<footer>Cyxhunter Supplier Pulse v1.0 · Independent procurement research aid · Not an official government system</footer>
+</main><script src="/app.js"></script></body></html>
