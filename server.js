@@ -5,13 +5,13 @@ const mammoth = require('mammoth');
 const XLSX = require('xlsx');
 const Tesseract = require('tesseract.js');
 const { createClient } = require('@supabase/supabase-js');
+const { searchAwardNotices, getAwardDetail } = require('./philgeps');
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static('public'));
 
-const PHILGEPS = process.env.PHILGEPS_API_BASE || 'https://philgeps.ebizolution.net/api/v1';
 const supabase = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
   ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   : null;
@@ -28,33 +28,25 @@ function makeSearchTerms(text) {
   const useful = [...new Set(tokens.filter(t => !stop.has(t)))].slice(0, 8);
   return { suggestedName: lines[0]?.slice(0,120) || useful.slice(0,3).join(' '), keywords: useful };
 }
-async function philgepsAwards(q, limit=30) {
-  const url = new URL(`${PHILGEPS}/awards`);
-  url.searchParams.set('q', q);
-  url.searchParams.set('limit', String(Math.min(Math.max(Number(limit)||30,1),100)));
-  const r = await fetch(url, { headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`PhilGEPS API returned ${r.status}`);
-  const payload = await r.json();
-  return Array.isArray(payload) ? payload : (payload.data || []);
-}
 function awardShape(a) {
-  const awardee = a.awardee || a.suppliers?.map(s => s.name).filter(Boolean).join(', ') || a.supplier?.name || '';
+  const awardee = a.awardee_name || a.awardee || a.suppliers?.map(s => s.name).filter(Boolean).join(', ') || a.supplier?.name || '';
+  const number = a.award_number || a.awardNumber || a.id || null;
   return {
-    philgeps_award_id: a.id || null,
-    award_number: a.awardNumber || a.award_number || null,
-    project_title: a.title || a.description || '',
-    procuring_entity: a.procuringEntity || a.procuring_entity || '',
+    philgeps_award_id: number ? String(number) : null,
+    award_number: number ? String(number) : null,
+    project_title: a.project_title || a.title || a.description || '',
+    procuring_entity: a.procuring_entity || a.procuringEntity || '',
     awardee_name: awardee,
-    contract_amount: Number(a.contractAmount || a.value?.amount || a.amount || 0) || null,
+    contract_amount: Number(a.contract_amount || a.contractAmount || a.value?.amount || a.amount || 0) || null,
     currency: a.currency || 'PHP',
-    award_date: a.awardedAt || a.date || null,
-    status: a.status || 'PUBLISHED',
-    source_url: a.url || 'https://philgeps.ebizolution.net/open-data',
-    raw_record: a
+    award_date: a.award_date || a.awardedAt || a.date || null,
+    status: a.status || 'Published',
+    source_url: a.source_url || a.url || (number ? `https://philgeps.gov.ph/Indexes/viewAwardNotice/${number}` : 'https://philgeps.gov.ph/Indexes/getAwardNotices'),
+    raw_record: a.raw_record || a
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'1.0.0', database:!!supabase}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'1.1.0', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -78,12 +70,35 @@ app.post('/api/extract', upload.single('file'), async (req,res) => {
 
 app.post('/api/search-awards', async (req,res) => {
   const q = clean(req.body.query);
-  if (!q) return res.status(400).json({error:'Enter an item or supplier keyword.'});
+  const awardee = clean(req.body.awardee);
+  if (!q && !awardee && !clean(req.body.awardNoticeNumber) && !clean(req.body.referenceNumber)) return res.status(400).json({error:'Enter an item, supplier, award number, or reference number.'});
   try {
-    const records = await philgepsAwards(q, req.body.limit || 50);
-    const awards = records.map(awardShape).filter(a => a.awardee_name);
-    res.json({query:q, count:awards.length, awards, source:'PhilGEPS Public API', note:'Only published records are returned. A missing result does not prove that a supplier has no government project history.'});
-  } catch(e) { res.status(502).json({error:'PhilGEPS search failed: '+e.message, fallbackUrl:`https://philgeps.ebizolution.net/open-data`}); }
+    const result = await searchAwardNotices({
+      query:q, awardee,
+      awardNoticeNumber:clean(req.body.awardNoticeNumber),
+      referenceNumber:clean(req.body.referenceNumber),
+      dateFrom:clean(req.body.dateFrom), dateTo:clean(req.body.dateTo)
+    });
+    const maxDetails = Math.min(Math.max(Number(req.body.detailLimit)||20, 0), 30);
+    const selected = result.records.slice(0, maxDetails);
+    const detailed = await Promise.all(selected.map(async a => {
+      try { return await getAwardDetail(a.award_number, a.source_url); }
+      catch (e) { return {...a, detail_error:e.message}; }
+    }));
+    const awards = [...detailed, ...result.records.slice(maxDetails)];
+    res.json({query:q || awardee, count:awards.length, total:result.total, awards,
+      source:'PS-PhilGEPS official Award Notices',
+      pagination:'The portal displays paginated results. This version retrieves the first filtered result page; further-page retrieval will be added after the portal pagination behavior is verified.',
+      note:'Only records returned by the public portal are shown. Missing results do not prove that a supplier has no government project history. Contract amounts are total award values, not unit prices.'});
+  } catch(e) {
+    res.status(502).json({error:'PhilGEPS search failed: '+e.message, fallbackUrl:'https://philgeps.gov.ph/Indexes/getAwardNotices'});
+  }
+});
+
+app.get('/api/award-detail/:awardNumber', async (req,res) => {
+  if (!/^\d+$/.test(req.params.awardNumber)) return res.status(400).json({error:'Invalid award notice number.'});
+  try { res.json(await getAwardDetail(req.params.awardNumber)); }
+  catch(e) { res.status(502).json({error:'Could not retrieve PhilGEPS award detail: '+e.message}); }
 });
 
 app.post('/api/save-awards', async (req,res) => {
@@ -118,32 +133,13 @@ app.post('/api/suppliers', async (req,res) => {
     : await supabase.from('suppliers').insert(row).select().single();
   if (result.error) return res.status(500).json({error:result.error.message});
   res.json(result.data);
-}); 
-app.delete('/api/suppliers/:id', async (req, res) => {
-  if (!dbRequired(res)) return;
-
-  const id = clean(req.params.id);
-  if (!id) {
-    return res.status(400).json({ error: 'Supplier ID is required.' });
-  }
-
-  const { data, error } = await supabase
-    .from('suppliers')
-    .delete()
-    .eq('id', id)
-    .select('id');
-
-  if (error) {
-    return res.status(500).json({ error: error.message });
-  }
-
-  if (!data || data.length === 0) {
-    return res.status(404).json({ error: 'Supplier not found.' });
-  }
-
-  res.json({ success: true, message: 'Supplier deleted successfully.' });
 });
-
+app.delete('/api/suppliers/:id', async (req,res) => {
+  if (!dbRequired(res)) return;
+  const { error } = await supabase.from('suppliers').delete().eq('id', req.params.id);
+  if (error) return res.status(500).json({error:error.message});
+  res.json({deleted:true});
+});
 app.post('/api/prices', async (req,res) => {
   if (!dbRequired(res)) return;
   const b=req.body;

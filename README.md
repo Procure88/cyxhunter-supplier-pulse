@@ -1,92 +1,64 @@
-# Cyxhunter Supplier Pulse v1.0
+# Cyxhunter Supplier Pulse v1.1 (PhilGEPS portal integration)
 
-A deployable MVP for Philippine procurement market research. It extracts item specifications from uploaded documents, searches the published PhilGEPS awards API, saves supplier records and price evidence in Supabase, and calculates indicative low/median/high prices from saved comparable unit-price references.
+This package upgrades the v1.0 project while retaining the existing Supplier Pool, Price Intelligence, specification upload/extraction, and Supabase storage features.
 
-## What is included
+## What changed
 
-- Upload and text extraction: PDF, DOCX, XLSX, XLS, TXT, CSV, PNG, JPG, WEBP.
-- Published PhilGEPS award search using the public API.
-- Save awardee names to a supplier pool.
-- Supplier contact directory with source URL and manual verification flag.
-- Price reference database with low / median / high comparison.
-- Supabase schema and Render deployment configuration.
+- Replaces the unavailable `philgeps.ebizolution.net` API host with the official PS-PhilGEPS Award Notices portal.
+- Implements the observed search workflow: GET the Award Notices page, read its CSRF token/session cookie, then POST the observed form fields (`searchLineItem`, `searchAwardee`, award/reference number, and date range).
+- Parses award search result rows and creates official detail links.
+- Retrieves individual award detail pages using `/Indexes/viewAwardNotice/{awardNoticeNumber}`.
+- Adds `GET /api/award-detail/:awardNumber`.
+- Enriches up to 20 results per search with detail-page data; this can be adjusted with `detailLimit` in the request (maximum 30).
+- Keeps saved award records in the existing `government_awards` table. The detailed source record is retained in `raw_record`.
+- Updates the browser result link to open the official PhilGEPS award notice.
 
-## Important scope / data limitations
+## Important verification status
 
-1. PhilGEPS awards search only returns published records. Missing results do not establish that a supplier has no government contract history.
-2. The published awards API includes awardee names and contract amounts, but not a complete supplier contact directory. Use the built-in public web-search link to locate contact information, then record the source URL and verify the details.
-3. An award's contract amount is a total contract value, not automatically a unit price. Price estimates in this MVP are calculated only from saved comparable unit-price evidence (quotations, catalogues, price lists or verified item-level data).
-4. Do not treat an unverified contact as confirmed. Do not treat this tool as an official eligibility, blacklisting, accreditation or supplier due-diligence determination.
-5. Uploaded documents are processed in memory and are not saved by this application. Avoid uploading confidential or personal data unless authorized.
+The page routes, POST form field names, CSRF-token presence, and example award detail page were observed manually in the user's browser. However, the automated server-side POST/session flow and HTML selectors have **not yet been verified by a successful live Render request**. PhilGEPS may change its HTML, CSRF field, cookie behavior, or anti-automation controls. Test on Render before relying on the extracted data. If the portal rejects automated requests, use the official site manually; do not bypass access controls or CAPTCHA.
 
-## Deploy using GitHub + Supabase + Render
+This release retrieves the first filtered results page only. The portal's separate `view-more-award?page=2` route was observed, but it did not retain the original Epson search filter in the user's test. The app therefore does not claim to retrieve every historical record yet.
 
-### 1. Create Supabase database
+## Install / deploy
 
-1. Create a Supabase project.
-2. Open **SQL Editor**.
-3. Run `supabase/schema.sql`.
-4. In **Project Settings → API**, copy the Project URL and `service_role` key. Keep the service-role key secret.
+1. Back up the current GitHub repository (already done by the project owner).
+2. Replace the repository files with the contents of this package, preserving the `.env` values in Render.
+3. Commit to the `main` branch.
+4. Render should run `npm install` and `npm start` automatically.
+5. Keep `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` unchanged in Render. Never place the service-role key in browser code or GitHub.
+6. `PHILGEPS_API_BASE` is no longer required; it can be removed from Render after confirming the new deployment is live.
+7. No Supabase schema migration is required for this release; the existing `government_awards` table stores normalized award fields and the complete extracted record in `raw_record`.
 
-### 2. Push this project to GitHub
-
-Create a repository named `cyxhunter-supplier-pulse`, upload all files and folders in this package, and commit to the `main` branch.
-
-### 3. Deploy on Render
-
-1. Open Render and choose **New → Web Service**.
-2. Connect the GitHub repository.
-3. Runtime: Node.
-4. Build command: `npm install`
-5. Start command: `npm start`
-6. Add environment variables:
-   - `SUPABASE_URL` = your Supabase Project URL
-   - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase service-role key
-   - `PHILGEPS_API_BASE` = `https://philgeps.ebizolution.net/api/v1`
-7. Deploy. Test `/api/health`.
-
-You can alternatively use the included `render.yaml` blueprint.
-
-## Local run
-
-Requires Node.js 20+.
-
-```bash
-npm install
-cp .env.example .env
-# Fill in the Supabase values in .env
-npm start
-```
-
-Open `http://localhost:3000`.
-
-## Main API routes
+## API routes
 
 - `GET /api/health`
-- `POST /api/extract` (multipart form field: `file`)
-- `POST /api/search-awards` (JSON: `{ "query": "thermal printer", "limit": 50 }`)
-- `POST /api/save-awards` (JSON: `{ "awards": [...] }`)
+- `POST /api/extract` (multipart field: `file`)
+- `POST /api/search-awards` JSON example:
+
+```json
+{
+  "query": "Epson",
+  "awardee": "",
+  "awardNoticeNumber": "",
+  "referenceNumber": "",
+  "dateFrom": "",
+  "dateTo": "",
+  "detailLimit": 20
+}
+```
+
+- `GET /api/award-detail/67667`
+- `POST /api/save-awards` JSON: `{ "awards": [...] }`
 - `GET /api/suppliers`
 - `POST /api/suppliers`
+- `DELETE /api/suppliers/:id`
 - `GET /api/prices?q=...`
 - `POST /api/prices`
 - `GET /api/awards?q=...`
 
-## Recommended next development phase
+## Data cautions
 
-- Automated business contact enrichment through a licensed search/data provider.
-- Bulk CSV import/export for supplier and price records.
-- Supplier duplicate matching and name normalization.
-- Supplier location filters and map.
-- Item-level award line-item extraction where public source documents expose quantity and unit price.
-- User accounts, role permissions, audit log, backups and retention policy.
-- A dedicated supplier blacklist / eligibility check against official current records, with source and retrieval timestamp.
-
-## Public data references
-
-- PhilGEPS public API: https://philgeps.ebizolution.net/developers
-- PhilGEPS Open Data: https://philgeps.ebizolution.net/open-data
-- PS-DBM CSE Catalogue: https://sys.ps-philgeps.gov.ph/catalogue/cse-list/
-- PhilGEPS award notice help: https://notices.philgeps.gov.ph/geps/helppages/suppliercoord/opp/help_OpportunitiesDetailedSearchUI%28awardsdetailedsearch%29.htm
-
-This is an independent research aid, not an official government system or substitute for applicable procurement rules and agency validation.
+- A total contract amount is not a unit price. Do not use it as a per-item price without verified item-level pricing and quantity/unit context.
+- Supplier contacts extracted from award notices should be treated as public-record details, not independently verified current contact information.
+- A missing search result does not prove that a supplier has no government project history.
+- Public award history does not establish current PhilGEPS registration status, eligibility, accreditation, or absence of disqualification.
