@@ -134,37 +134,106 @@ app.get('/api/dashboard', async (_req,res) => {
   res.json({supplier_count:suppliers.count || 0, award_count:awards.count || 0, price_count:prices.count || 0, recorded_contract_value:totalValue, recent_awards:awardRows.filter(a=>a.award_date).sort((a,b)=>new Date(b.award_date)-new Date(a.award_date)).slice(0,5)});
 });
 
-// Public contact discovery: query DuckDuckGo HTML and extract only candidate data from result titles/snippets.
-// Suggestions are NOT saved automatically and are NOT treated as verified.
-app.post('/api/contact-discovery', async (req,res) => {
-  const name = clean(req.body.business_name).slice(0,160);
-  if (!name) return res.status(400).json({error:'Supplier name is required.'});
-  const query = `${name} Philippines official website email telephone contact address`;
+// Public contact discovery v1.7.1: combine saved PhilGEPS award details with
+// publicly accessible search snippets and a small number of public supplier pages.
+// Results are suggestions only; never auto-verified or auto-saved.
+function decodeHtml(value) {
+  return String(value || '').replace(/&amp;/g,'&').replace(/&quot;/g,'"')
+    .replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>')
+    .replace(/&#x2F;/g,'/').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+}
+function unique(values, limit=10) { return [...new Set(values.map(x=>String(x||'').trim()).filter(Boolean))].slice(0,limit); }
+function safePublicHttpUrl(value) {
   try {
-    const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
-    const response = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.7; public-contact-research)'}, signal:AbortSignal.timeout(12000)});
-    if (!response.ok) throw new Error(`Public search returned HTTP ${response.status}`);
-    const html = await response.text();
-    const decode = v => String(v||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
-    const results=[];
-    const blocks = html.match(/<div class="result[^>]*>[\s\S]*?(?=<div class="result|$)/gi) || [];
-    for (const block of blocks.slice(0,8)) {
-      const linkMatch = block.match(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-      const snippetMatch = block.match(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/div>/i);
-      if (!linkMatch) continue;
-      let href=decode(linkMatch[1]);
-      try { const u=new URL(href); if(u.hostname.includes('duckduckgo.com') && u.searchParams.has('uddg')) href=decodeURIComponent(u.searchParams.get('uddg')); } catch {}
-      if (!/^https?:\/\//i.test(href)) continue;
-      const title=decode(linkMatch[2]); const snippet=decode(snippetMatch?.[1]||snippetMatch?.[2]||'');
-      results.push({title,snippet,url:href});
+    const u=new URL(value);
+    if (!['http:','https:'].includes(u.protocol)) return null;
+    const host=u.hostname.toLowerCase();
+    if (host==='localhost' || host==='127.0.0.1' || host==='0.0.0.0' || host.endsWith('.local') || /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) return null;
+    return u.toString();
+  } catch { return null; }
+}
+function extractContactCandidates(text) {
+  const t=String(text||'').replace(/\[at\]|\(at\)/gi,'@').replace(/\[dot\]|\(dot\)/gi,'.');
+  const emails=t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[];
+  const phones=t.match(/(?:\+63|0063|0)\s?(?:\(?\d{1,3}\)?[\s.-]?)?(?:\d[\s.-]?){6,10}\d/g)||[];
+  // Address extraction is deliberately conservative: only capture text adjacent to explicit labels.
+  const addresses=[];
+  const addressRe=/(?:address|office address|business address|registered address|location)\s*[:\-]\s*([^\n|;]{12,180})/gi;
+  let m; while((m=addressRe.exec(t))!==null) addresses.push(m[1].trim());
+  return {emails,phones,addresses};
+}
+app.post('/api/contact-discovery', async (req,res) => {
+  const name=clean(req.body.business_name).slice(0,160);
+  const supplierId=clean(req.body.supplier_id);
+  if(!name) return res.status(400).json({error:'Supplier name is required.'});
+  const retrievedAt=new Date().toISOString();
+  const philgeps={emails:[],phones:[],addresses:[],contact_people:[],sources:[]};
+  const web={emails:[],phones:[],addresses:[],websites:[],results:[]};
+  const warnings=[];
+  try {
+    // First reuse saved official award details; the earlier award parser stores the full source record in raw_record.
+    if(supabase){
+      let q=supabase.from('government_awards').select('award_number,project_title,awardee_name,source_url,raw_record').ilike('awardee_name',name).order('award_date',{ascending:false}).limit(12);
+      const {data,error}=await q;
+      if(error) warnings.push('Saved PhilGEPS award lookup: '+error.message);
+      for(const a of (data||[])){
+        const raw=a.raw_record||{};
+        const address=raw.supplier_address||raw.address||raw.awardee_address||'';
+        const email=raw.supplier_email||raw.email||raw.awardee_email||'';
+        const phone=raw.supplier_phone||raw.phone||raw.awardee_phone||'';
+        const person=raw.supplier_contact_person||raw.contact_person||raw.awardee_contact_person||'';
+        if(address)philgeps.addresses.push(address);
+        if(email)philgeps.emails.push(email);
+        if(phone)philgeps.phones.push(phone);
+        if(person)philgeps.contact_people.push(person);
+        if(a.source_url)philgeps.sources.push({title:'PhilGEPS award notice '+(a.award_number||''),url:a.source_url,source_type:'PhilGEPS'});
+      }
     }
-    const corpus=results.map(r=>r.title+' '+r.snippet).join('\n');
-    const emails=[...new Set(corpus.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[])].slice(0,8);
-    const phones=[...new Set(corpus.match(/(?:\+63|0)\s?(?:\d[\s-]?){8,11}/g)||[])].slice(0,8);
-    const websites=[...new Set(results.map(r=>{try{return new URL(r.url).origin}catch{return null}}).filter(Boolean))].slice(0,8);
-    res.json({supplier_name:name,query,retrieved_at:new Date().toISOString(),source:'DuckDuckGo public web search results',results, candidates:{emails,phones,websites},notice:'These are unverified search-result candidates. Search snippets may be incomplete or outdated. Confirm that each contact belongs to the exact supplier before saving. Public search availability and coverage may vary.'});
-  } catch(e) {
-    res.status(502).json({error:'Public contact discovery is temporarily unavailable: '+e.message, fallback_url:'https://www.google.com/search?q='+encodeURIComponent(query)});
+    const query=`"${name}" Philippines (contact OR email OR telephone OR address OR website)`;
+    const searchUrl='https://html.duckduckgo.com/html/?q='+encodeURIComponent(query);
+    const response=await fetch(searchUrl,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.7.1; contact-research)','Accept':'text/html'},signal:AbortSignal.timeout(12000)});
+    if(!response.ok) throw new Error(`Public search returned HTTP ${response.status}`);
+    const html=await response.text();
+    const blocks=html.match(/<div class="result[^>]*>[\s\S]*?(?=<div class="result|$)/gi)||[];
+    for(const block of blocks.slice(0,8)){
+      const lm=block.match(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+      const sm=block.match(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/div>/i);
+      if(!lm)continue;
+      let href=decodeHtml(lm[1]);
+      try{const u=new URL(href);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))href=decodeURIComponent(u.searchParams.get('uddg'));}catch{}
+      href=safePublicHttpUrl(href); if(!href)continue;
+      const title=decodeHtml(lm[2]); const snippet=decodeHtml(sm?.[1]||sm?.[2]||'');
+      web.results.push({title,snippet,url:href,source_type:'Public web search'});
+    }
+    const snippetCorpus=web.results.map(r=>r.title+' '+r.snippet).join('\n');
+    let c=extractContactCandidates(snippetCorpus); web.emails.push(...c.emails);web.phones.push(...c.phones);web.addresses.push(...c.addresses);
+    // Visit only the first few search-result pages, with per-page timeouts and no login/CAPTCHA bypass.
+    for(const result of web.results.slice(0,4)){
+      try{
+        const page=await fetch(result.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.7.1)','Accept':'text/html'},signal:AbortSignal.timeout(7000)});
+        if(!page.ok)continue;
+        const type=page.headers.get('content-type')||''; if(!type.includes('text/html'))continue;
+        const pageHtml=(await page.text()).slice(0,700000);
+        const textOnly=pageHtml.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+        const pc=extractContactCandidates(decodeHtml(textOnly));
+        web.emails.push(...pc.emails);web.phones.push(...pc.phones);web.addresses.push(...pc.addresses);
+        // Only use the result's own domain as a website candidate; ignore search engines/social directories as official-site claims.
+        const host=new URL(result.url).hostname.replace(/^www\./,'');
+        if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(host))web.websites.push(new URL(result.url).origin);
+        result.page_checked=true;
+      }catch(e){result.page_check_note='Page could not be read publicly (blocked, timed out, or unavailable).';}
+    }
+    const candidates={
+      emails:unique([...philgeps.emails,...web.emails]),
+      phones:unique([...philgeps.phones,...web.phones]),
+      addresses:unique([...philgeps.addresses,...web.addresses]),
+      websites:unique(web.websites),
+      contact_people:unique(philgeps.contact_people)
+    };
+    const sources=[...philgeps.sources,...web.results.map(r=>({title:r.title,url:r.url,source_type:r.source_type}))];
+    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:philgeps.sources.length,public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Unverified suggestions only. Search results and public pages may be incomplete, outdated, or refer to a similarly named business. Confirm supplier identity and each detail before saving. No result does not prove that contact information does not exist.'});
+  }catch(e){
+    res.json({supplier_name:name,retrieved_at:retrievedAt,candidates:{emails:unique(philgeps.emails),phones:unique(philgeps.phones),addresses:unique(philgeps.addresses),websites:[],contact_people:unique(philgeps.contact_people)},results:web.results,sources:philgeps.sources,warnings:[...warnings,'Public web search unavailable: '+e.message],notice:'Only saved PhilGEPS details could be checked. Public web discovery was unavailable.',fallback_url:'https://www.google.com/search?q='+encodeURIComponent(name+' Philippines official contact email phone address')});
   }
 });
 
