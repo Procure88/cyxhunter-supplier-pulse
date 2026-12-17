@@ -1,22 +1,474 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cyxhunter Supplier Pulse</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><div class="brand">CYXHUNTER <span>SUPPLIER PULSE</span></div><div class="tag">Government Supplier Discovery & Price Intelligence</div></header>
-<main>
-<section class="hero"><div><p class="eyebrow">PROCUREMENT RESEARCH WORKSPACE</p><h1>Find suppliers.<br><em>Verify their track record.</em></h1><p>Upload procurement specifications, search published government awards, build a supplier pool and compare price evidence.</p></div><div class="hero-stat"><strong>PH</strong><span>Philippine procurement focus</span></div></section>
-<nav><button class="tab active" data-tab="discover">Supplier Discovery</button><button class="tab" data-tab="pool">Supplier Pool</button><button class="tab" data-tab="prices">Price Intelligence</button></nav>
-<section id="discover" class="panel">
-<div class="dashboard-strip" id="dashboardStats"><div class="metric"><span>Loading saved database statistics…</span></div></div>
-<div class="section-head"><div><p class="eyebrow">01 / REQUIREMENTS</p><h2>Upload item specifications</h2></div><span class="pill">PDF · DOCX · XLSX · IMAGE</span></div>
-<div class="uploadbox"><input id="file" type="file" accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp"><button id="extract">Extract specifications</button><p id="filemsg" class="muted">Upload an RFQ, technical specification or item description.</p></div>
-<label>Item / product keywords</label><input id="query" placeholder="e.g. thermal printer, 80mm, USB + Ethernet">
-<label>Technical specifications / extracted text</label><textarea id="specs" rows="5" placeholder="Paste or edit technical specifications here..."></textarea>
-<div class="actions"><button class="primary" id="search">Search PhilGEPS award history</button><a class="quiet" id="externalSearch" target="_blank" rel="noreferrer">Open public supplier web search ↗</a></div>
-<p class="notice">Search results show published awards matching the keyword. Supplier contact information is not supplied by the PhilGEPS awards API; use the public business-search links and verify details before saving.</p>
-<div id="results"></div></section>
-<section id="pool" class="panel hidden"><div class="section-head"><div><p class="eyebrow">02 / DATABASE</p><h2>Supplier database pool</h2></div><div class="actions"><a class="quiet" href="/api/export/suppliers.csv">Export suppliers CSV ↓</a><button id="refreshPool">Refresh pool</button></div></div>
-<div class="formgrid"><input id="sname" placeholder="Business / supplier name"><input id="scategory" placeholder="Category"><input id="semail" placeholder="Email address"><input id="sphone" placeholder="Contact number"><input id="saddress" placeholder="Business address"><input id="swebsite" placeholder="Website"><input id="scontact" placeholder="Contact person (publicly listed)"><input id="ssource" placeholder="Source URL for contact details"><select id="sstatus"><option>Unverified</option><option>Source Verified</option><option>Partially Verified</option><option>Independently Verified</option></select><input id="sdate" type="date" title="Verification date"><input id="sverifier" placeholder="Verified by"><input id="smethod" placeholder="Verification method (call, email, official registry)"><input id="sreference" placeholder="Verification reference / evidence URL"><textarea id="snotes" placeholder="Notes" rows="2"></textarea></div><p class="meta">Use Independently Verified only after direct confirmation with the supplier. Government records alone qualify as Source Verified.</p><button class="primary" id="saveSupplier">Save supplier</button> <button id="cancelEdit" type="button" class="hidden">Cancel edit</button><span id="editMode" class="meta"></span><div id="poolList"></div></section>
-<section id="prices" class="panel hidden"><div class="section-head"><div><p class="eyebrow">03 / PRICE EVIDENCE</p><h2>Market price references</h2></div><a class="quiet" href="/api/export/awards.csv">Export saved awards CSV ↓</a></div>
-<div class="formgrid"><input id="pitem" placeholder="Item name"><input id="pspec" placeholder="Specifications / model"><input id="punit" placeholder="Unit (pc, set, lot)"><input id="pprice" type="number" min="0" step=".01" placeholder="Unit price (PHP)"><input id="ptype" placeholder="Evidence type (quotation, catalogue, etc.)"><input id="psource" placeholder="Source / supplier"><input id="purl" placeholder="Source URL"><input id="pdate" type="date"></div><button class="primary" id="savePrice">Save price reference</button>
-<div class="searchline"><input id="priceQuery" placeholder="Search saved item price references"><button id="loadPrices">Compare prices</button></div><div id="priceResults"></div></section>
-<footer>Cyxhunter Supplier Pulse v1.7 · Independent procurement research aid · Not an official government system</footer>
-</main><script src="/app.js"></script></body></html>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#102b50">
+  <meta name="description" content="Cyxhunter Supplier Pulse - Philippine government supplier discovery, procurement history and price intelligence.">
+  <title>Cyxhunter Supplier Pulse</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">PHILIPPINE GOVERNMENT PROCUREMENT INTELLIGENCE</div>
+  <h1>CYXHUNTER SUPPLIER PULSE</h1>
+  <p>Discover suppliers, review government project history, build a verified supplier database, and monitor price references.</p>
+  <div class="header-meta">
+    <span class="pill">PHILGEPS AWARD RECORDS</span>
+    <span class="pill">SUPPLIER DATABASE</span>
+    <span class="pill">PRICE INTELLIGENCE</span>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="panel dashboard-panel">
+    <div class="tag">DATABASE OVERVIEW</div>
+    <h2>Procurement Intelligence Dashboard</h2>
+    <p class="muted">Summary of records saved in your Supplier Pulse database.</p>
+    <div id="dashboardStats">
+      <p class="muted">Loading saved database statistics...</p>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="discover">Supplier Discovery</button>
+    <button class="tab" data-tab="pool">Supplier Pool</button>
+    <button class="tab" data-tab="prices">Price References</button>
+  </nav>
+
+  <!-- SUPPLIER DISCOVERY -->
+  <section class="panel tab-panel" id="discover">
+
+    <div class="tag">MODULE 01</div>
+    <h2>Government Supplier Discovery</h2>
+    <p class="muted">
+      Search published Philippine Government Electronic Procurement System (PhilGEPS)
+      award notices using product keywords, supplier names, or both.
+    </p>
+
+    <div class="notice">
+      Search results are based on publicly accessible PhilGEPS award notices.
+      A missing result does not prove that a supplier has no government project history.
+    </div>
+
+    <div class="form-group">
+      <label for="file">Upload item specifications or procurement documents</label>
+      <input
+        type="file"
+        id="file"
+        accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff"
+      >
+      <div class="small muted" id="filemsg">No file selected</div>
+      <button type="button" class="btn secondary" id="extract">
+        Extract Document Text
+      </button>
+      <p class="small muted">
+        Supported formats: PDF, DOCX, XLSX, XLS, TXT, CSV, PNG, JPG and WEBP.
+      </p>
+    </div>
+
+    <div class="divider"></div>
+
+    <h3>Search PhilGEPS Award Notices</h3>
+
+    <div class="form-group">
+      <label for="query">Item / Product Keywords</label>
+      <input
+        type="text"
+        id="query"
+        placeholder="Example: laptop, printer, air conditioning unit, office furniture"
+      >
+      <p class="small muted">
+        Enter the product, item, equipment or service you want to find.
+      </p>
+    </div>
+
+    <div class="form-group">
+      <label for="supplierName">Supplier Name (Optional)</label>
+      <input
+        type="text"
+        id="supplierName"
+        placeholder="Enter supplier or business name"
+      >
+      <p class="small muted">
+        Use this field to search a specific company's government award history.
+        You may search by item, supplier name, or both.
+      </p>
+    </div>
+
+    <div class="form-group">
+      <label for="specs">Item Specifications / Additional Details</label>
+      <textarea
+        id="specs"
+        rows="5"
+        placeholder="Paste or review the extracted technical specifications here."
+      ></textarea>
+    </div>
+
+    <div class="row search-actions">
+      <button type="button" class="btn" id="search">
+        Search Government Awards
+      </button>
+      <a
+        class="btn secondary"
+        id="externalSearch"
+        href="https://www.google.com/search?q=Philippines+government+supplier"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Search Public Web
+      </a>
+    </div>
+
+    <div id="results" class="results-area">
+      <div class="empty">
+        Search results will appear here.
+      </div>
+    </div>
+
+    <div class="notice">
+      <strong>Price information reminder:</strong>
+      Published award contract amounts represent total contract values.
+      They are not automatically equivalent to individual unit prices.
+      Use the Price References module for comparable unit-price evidence.
+    </div>
+
+  </section>
+
+  <!-- SUPPLIER POOL -->
+  <section class="panel tab-panel hidden" id="pool">
+
+    <div class="tag">MODULE 02</div>
+    <h2>Supplier Database / Supplier Pool</h2>
+    <p class="muted">
+      Build and maintain a searchable database of suppliers, including contact
+      details, public source references and verification records.
+    </p>
+
+    <div class="notice">
+      Supplier contact details discovered from public sources must be reviewed
+      before being treated as verified information.
+    </div>
+
+    <div class="form-section">
+      <h3>Supplier Information</h3>
+
+      <div class="form-group">
+        <label for="sname">Business / Supplier Name *</label>
+        <input
+          type="text"
+          id="sname"
+          placeholder="Registered business or supplier name"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="scategory">Business Category</label>
+        <input
+          type="text"
+          id="scategory"
+          placeholder="Example: IT equipment, office supplies, furniture"
+        >
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="semail">Email Address</label>
+          <input
+            type="email"
+            id="semail"
+            placeholder="supplier@example.com"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="sphone">Contact Number</label>
+          <input
+            type="text"
+            id="sphone"
+            placeholder="Telephone or mobile number"
+          >
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="saddress">Business Address</label>
+        <textarea
+          id="saddress"
+          rows="2"
+          placeholder="Complete business address"
+        ></textarea>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="swebsite">Website</label>
+          <input
+            type="url"
+            id="swebsite"
+            placeholder="https://www.example.com"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="scontact">Contact Person</label>
+          <input
+            type="text"
+            id="scontact"
+            placeholder="Name of contact person"
+          >
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="ssource">Contact Information Source URL</label>
+        <input
+          type="url"
+          id="ssource"
+          placeholder="Link to official website, directory or source"
+        >
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="form-section">
+      <h3>Supplier Verification Record</h3>
+      <p class="small muted">
+        Record how and when supplier information was checked.
+      </p>
+
+      <div class="form-group">
+        <label for="sstatus">Verification Status</label>
+        <select id="sstatus">
+          <option value="Unverified">Unverified</option>
+          <option value="Partially Verified">Partially Verified</option>
+          <option value="Source Verified">Source Verified</option>
+          <option value="Independently Verified">Independently Verified</option>
+        </select>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="sdate">Verification Date</label>
+          <input type="date" id="sdate">
+        </div>
+
+        <div class="form-group">
+          <label for="sverifier">Verified By</label>
+          <input
+            type="text"
+            id="sverifier"
+            placeholder="Name of person who verified"
+          >
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="smethod">Verification Method</label>
+        <input
+          type="text"
+          id="smethod"
+          placeholder="Example: Official website, phone call, business permit"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="sreference">Verification Reference</label>
+        <input
+          type="text"
+          id="sreference"
+          placeholder="Document number, reference or other evidence"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="snotes">Notes / Government Project Information</label>
+        <textarea
+          id="snotes"
+          rows="4"
+          placeholder="Record relevant supplier information, award details or verification notes."
+        ></textarea>
+      </div>
+    </div>
+
+    <div id="editMode" class="small muted"></div>
+
+    <div class="row">
+      <button type="button" class="btn" id="saveSupplier">
+        Save Supplier
+      </button>
+      <button type="button" class="btn secondary hidden" id="cancelEdit">
+        Cancel Edit
+      </button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="row section-heading">
+      <div>
+        <h3>Saved Supplier Records</h3>
+        <p class="small muted">Your saved supplier database.</p>
+      </div>
+      <button type="button" class="btn secondary" id="refreshPool">
+        Refresh Database
+      </button>
+    </div>
+
+    <p>
+      <a class="quiet" href="/api/export/suppliers.csv">
+        Export Supplier Database CSV ↓
+      </a>
+    </p>
+
+    <div id="poolList">
+      <div class="empty">Loading supplier records...</div>
+    </div>
+
+  </section>
+
+  <!-- PRICE REFERENCES -->
+  <section class="panel tab-panel hidden" id="prices">
+
+    <div class="tag">MODULE 03</div>
+    <h2>Price References and Market Intelligence</h2>
+    <p class="muted">
+      Save and compare supplier quotations, historical prices and other
+      documented price references.
+    </p>
+
+    <div class="notice">
+      Use comparable specifications, units of measurement, quantities,
+      VAT treatment and delivery terms when evaluating prices.
+      A historical award amount should not be treated as a current unit price
+      without supporting evidence.
+    </div>
+
+    <div class="form-section">
+      <h3>Add Price Reference</h3>
+
+      <div class="form-group">
+        <label for="pitem">Item / Product Name *</label>
+        <input
+          type="text"
+          id="pitem"
+          placeholder="Example: Epson printer, laptop, office chair"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="pspec">Specifications</label>
+        <textarea
+          id="pspec"
+          rows="3"
+          placeholder="Brand, model, technical specifications and relevant details"
+        ></textarea>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="punit">Unit of Measurement</label>
+          <input
+            type="text"
+            id="punit"
+            placeholder="Unit, set, piece, lot"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="pprice">Unit Price (PHP) *</label>
+          <input
+            type="number"
+            id="pprice"
+            min="0"
+            step="0.01"
+            placeholder="0.00"
+          >
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="ptype">Price Reference Type</label>
+        <select id="ptype">
+          <option value="Supplier quotation">Supplier quotation</option>
+          <option value="Government awarded price">Government awarded price</option>
+          <option value="Official price list">Official price list</option>
+          <option value="Online retail price">Online retail price</option>
+          <option value="Market canvass">Market canvass</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="psource">Supplier / Source Name</label>
+        <input
+          type="text"
+          id="psource"
+          placeholder="Supplier, agency or website name"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="purl">Evidence Source URL</label>
+        <input
+          type="url"
+          id="purl"
+          placeholder="https://..."
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="pdate">Date Observed</label>
+        <input type="date" id="pdate">
+      </div>
+
+      <button type="button" class="btn" id="savePrice">
+        Save Price Reference
+      </button>
+    </div>
+
+    <div class="divider"></div>
+
+    <h3>Search Saved Price References</h3>
+
+    <div class="form-group">
+      <label for="priceQuery">Search Item Name</label>
+      <input
+        type="text"
+        id="priceQuery"
+        placeholder="Enter item or product name"
+      >
+    </div>
+
+    <div class="row">
+      <button type="button" class="btn secondary" id="loadPrices">
+        Search Price Database
+      </button>
+    </div>
+
+    <div id="priceResults" class="results-area">
+      <div class="empty">Saved price references will appear here.</div>
+    </div>
+
+  </section>
+
+  <footer class="footer">
+    <p><strong>CYXHUNTER SUPPLIER PULSE</strong></p>
+    <p>Government Supplier Discovery and Price Intelligence</p>
+    <p>Data sources: Public PhilGEPS award notices and documented supplier or market references.</p>
+    <p class="small">
+      This system is an information and research aid. Always validate supplier
+      eligibility, legal documents, quotations, specifications and procurement
+      requirements through the appropriate official channels.
+    </p>
+    <p>Version 1.8 — Supplier Search Interface Update</p>
+  </footer>
+
+</main>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
