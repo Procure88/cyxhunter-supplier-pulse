@@ -46,7 +46,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'1.1.0', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'1.6.0', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -103,11 +103,65 @@ app.get('/api/award-detail/:awardNumber', async (req,res) => {
 
 app.post('/api/save-awards', async (req,res) => {
   if (!dbRequired(res)) return;
-  const rows = (req.body.awards || []).map(awardShape).filter(a => a.awardee_name);
-  if (!rows.length) return res.status(400).json({error:'No award records to save.'});
+  const rows = (req.body.awards || []).map(awardShape).filter(a => a.awardee_name && a.philgeps_award_id);
+  if (!rows.length) return res.status(400).json({error:'No identifiable PhilGEPS award records to save.'});
   const {data,error} = await supabase.from('government_awards').upsert(rows, {onConflict:'philgeps_award_id'}).select();
   if (error) return res.status(500).json({error:error.message});
-  res.json({saved:data?.length || rows.length});
+  // Link already-known suppliers to their award records without creating duplicate supplier entries.
+  let linked = 0;
+  for (const award of rows) {
+    const {data: supplier} = await supabase.from('suppliers').select('id').ilike('business_name', award.awardee_name).limit(1).maybeSingle();
+    if (supplier?.id) {
+      const result = await supabase.from('government_awards').update({supplier_id:supplier.id}).eq('philgeps_award_id', award.philgeps_award_id);
+      if (!result.error) linked++;
+    }
+  }
+  res.json({saved:data?.length || rows.length, linked});
+});
+
+// Dashboard metrics are calculated from saved records only.
+app.get('/api/dashboard', async (_req,res) => {
+  if (!dbRequired(res)) return;
+  const [suppliers, awards, prices] = await Promise.all([
+    supabase.from('suppliers').select('id', {count:'exact', head:true}),
+    supabase.from('government_awards').select('id,contract_amount,award_date', {count:'exact'}).limit(5000),
+    supabase.from('price_references').select('id', {count:'exact', head:true})
+  ]);
+  const error = suppliers.error || awards.error || prices.error;
+  if (error) return res.status(500).json({error:error.message});
+  const awardRows = awards.data || [];
+  const totalValue = awardRows.reduce((sum, row) => sum + (Number(row.contract_amount) || 0), 0);
+  res.json({supplier_count:suppliers.count || 0, award_count:awards.count || 0, price_count:prices.count || 0, recorded_contract_value:totalValue, recent_awards:awardRows.filter(a=>a.award_date).sort((a,b)=>new Date(b.award_date)-new Date(a.award_date)).slice(0,5)});
+});
+
+// Supplier profile combines the saved supplier record with its recorded PhilGEPS awards.
+app.get('/api/suppliers/:id/profile', async (req,res) => {
+  if (!dbRequired(res)) return;
+  const {data:supplier,error} = await supabase.from('suppliers').select('*').eq('id',req.params.id).single();
+  if (error) return res.status(404).json({error:error.message});
+  const {data:awards,error:awardError} = await supabase.from('government_awards').select('*').ilike('awardee_name',supplier.business_name).order('award_date',{ascending:false}).limit(500);
+  if (awardError) return res.status(500).json({error:awardError.message});
+  const rows=awards||[];
+  res.json({supplier,awards:rows,award_count:rows.length,total_contract_value:rows.reduce((n,a)=>n+(Number(a.contract_amount)||0),0),agencies:[...new Set(rows.map(a=>a.procuring_entity).filter(Boolean))]});
+});
+
+// CSV exports use only records already saved in this application's database.
+function csvCell(value) { const s=String(value ?? ''); return '"'+s.replace(/"/g,'""')+'"'; }
+app.get('/api/export/suppliers.csv', async (_req,res) => {
+  if (!dbRequired(res)) return;
+  const {data,error}=await supabase.from('suppliers').select('*').order('business_name').limit(5000);
+  if(error)return res.status(500).json({error:error.message});
+  const cols=['business_name','business_category','address','email','phone','website','contact_person','contact_source_url','contact_verified','notes'];
+  const csv=[cols.join(','),...(data||[]).map(r=>cols.map(c=>csvCell(r[c])).join(','))].join('\r\n');
+  res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename="cyxhunter-suppliers.csv"');res.send('\ufeff'+csv);
+});
+app.get('/api/export/awards.csv', async (_req,res) => {
+  if (!dbRequired(res)) return;
+  const {data,error}=await supabase.from('government_awards').select('*').order('award_date',{ascending:false}).limit(5000);
+  if(error)return res.status(500).json({error:error.message});
+  const cols=['award_number','project_title','awardee_name','procuring_entity','contract_amount','currency','award_date','status','source_url'];
+  const csv=[cols.join(','),...(data||[]).map(r=>cols.map(c=>csvCell(r[c])).join(','))].join('\r\n');
+  res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename="cyxhunter-government-awards.csv"');res.send('\ufeff'+csv);
 });
 
 app.get('/api/suppliers', async (req,res) => {

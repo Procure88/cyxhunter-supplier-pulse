@@ -1,6 +1,6 @@
 # Cyxhunter Supplier Pulse v1.1 (PhilGEPS portal integration)
 
-This package upgrades the v1.0 project while retaining the existing Supplier Pool, Price Intelligence, specification upload/extraction, and Supabase storage features.
+This package upgrades the v1.6 project while retaining the existing Supplier Pool, Price Intelligence, specification upload/extraction, and Supabase storage features.
 
 ## What changed
 
