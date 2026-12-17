@@ -46,7 +46,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'1.6.0', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'1.7.0', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -134,6 +134,40 @@ app.get('/api/dashboard', async (_req,res) => {
   res.json({supplier_count:suppliers.count || 0, award_count:awards.count || 0, price_count:prices.count || 0, recorded_contract_value:totalValue, recent_awards:awardRows.filter(a=>a.award_date).sort((a,b)=>new Date(b.award_date)-new Date(a.award_date)).slice(0,5)});
 });
 
+// Public contact discovery: query DuckDuckGo HTML and extract only candidate data from result titles/snippets.
+// Suggestions are NOT saved automatically and are NOT treated as verified.
+app.post('/api/contact-discovery', async (req,res) => {
+  const name = clean(req.body.business_name).slice(0,160);
+  if (!name) return res.status(400).json({error:'Supplier name is required.'});
+  const query = `${name} Philippines official website email telephone contact address`;
+  try {
+    const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
+    const response = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.7; public-contact-research)'}, signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw new Error(`Public search returned HTTP ${response.status}`);
+    const html = await response.text();
+    const decode = v => String(v||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+    const results=[];
+    const blocks = html.match(/<div class="result[^>]*>[\s\S]*?(?=<div class="result|$)/gi) || [];
+    for (const block of blocks.slice(0,8)) {
+      const linkMatch = block.match(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+      const snippetMatch = block.match(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/div>/i);
+      if (!linkMatch) continue;
+      let href=decode(linkMatch[1]);
+      try { const u=new URL(href); if(u.hostname.includes('duckduckgo.com') && u.searchParams.has('uddg')) href=decodeURIComponent(u.searchParams.get('uddg')); } catch {}
+      if (!/^https?:\/\//i.test(href)) continue;
+      const title=decode(linkMatch[2]); const snippet=decode(snippetMatch?.[1]||snippetMatch?.[2]||'');
+      results.push({title,snippet,url:href});
+    }
+    const corpus=results.map(r=>r.title+' '+r.snippet).join('\n');
+    const emails=[...new Set(corpus.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[])].slice(0,8);
+    const phones=[...new Set(corpus.match(/(?:\+63|0)\s?(?:\d[\s-]?){8,11}/g)||[])].slice(0,8);
+    const websites=[...new Set(results.map(r=>{try{return new URL(r.url).origin}catch{return null}}).filter(Boolean))].slice(0,8);
+    res.json({supplier_name:name,query,retrieved_at:new Date().toISOString(),source:'DuckDuckGo public web search results',results, candidates:{emails,phones,websites},notice:'These are unverified search-result candidates. Search snippets may be incomplete or outdated. Confirm that each contact belongs to the exact supplier before saving. Public search availability and coverage may vary.'});
+  } catch(e) {
+    res.status(502).json({error:'Public contact discovery is temporarily unavailable: '+e.message, fallback_url:'https://www.google.com/search?q='+encodeURIComponent(query)});
+  }
+});
+
 // Supplier profile combines the saved supplier record with its recorded PhilGEPS awards.
 app.get('/api/suppliers/:id/profile', async (req,res) => {
   if (!dbRequired(res)) return;
@@ -177,8 +211,10 @@ app.post('/api/suppliers', async (req,res) => {
   if (!dbRequired(res)) return;
   const b = req.body;
   if (!clean(b.business_name)) return res.status(400).json({error:'Business name is required.'});
-  const row = Object.fromEntries(['business_name','business_category','address','email','phone','website','contact_person','contact_source_url','notes'].map(k=>[k,clean(b[k])||null]));
-  row.contact_verified = !!b.contact_verified;
+  const row = Object.fromEntries(['business_name','business_category','address','email','phone','website','contact_person','contact_source_url','notes','verification_status','verified_by','verification_method','verification_reference'].map(k=>[k,clean(b[k])||null]));
+  row.verification_status = ['Independently Verified','Source Verified','Partially Verified','Unverified'].includes(row.verification_status) ? row.verification_status : 'Unverified';
+  row.verification_date = clean(b.verification_date) || null;
+  row.contact_verified = row.verification_status === 'Independently Verified';
   row.contact_verified_at = row.contact_verified ? new Date().toISOString() : null;
   const {data:existing,error:lookupError} = await supabase.from('suppliers').select('id').ilike('business_name', row.business_name).limit(1).maybeSingle();
   if (lookupError) return res.status(500).json({error:lookupError.message});
@@ -188,6 +224,30 @@ app.post('/api/suppliers', async (req,res) => {
   if (result.error) return res.status(500).json({error:result.error.message});
   res.json(result.data);
 });
+app.get('/api/suppliers/:id', async (req,res) => {
+  if (!dbRequired(res)) return;
+  const {data,error} = await supabase.from('suppliers').select('*').eq('id',req.params.id).single();
+  if (error) return res.status(404).json({error:error.message});
+  res.json(data);
+});
+
+app.put('/api/suppliers/:id', async (req,res) => {
+  if (!dbRequired(res)) return;
+  const b = req.body || {};
+  if (!clean(b.business_name)) return res.status(400).json({error:'Business name is required.'});
+  const status = clean(b.verification_status) || 'Unverified';
+  if (!['Independently Verified','Source Verified','Partially Verified','Unverified'].includes(status)) return res.status(400).json({error:'Invalid verification status.'});
+  const row = Object.fromEntries(['business_name','business_category','address','email','phone','website','contact_person','contact_source_url','notes','verified_by','verification_method','verification_reference'].map(k=>[k,clean(b[k])||null]));
+  row.verification_status = status;
+  row.verification_date = clean(b.verification_date) || null;
+  row.contact_verified = status === 'Independently Verified';
+  row.contact_verified_at = row.contact_verified ? new Date().toISOString() : null;
+  row.updated_at = new Date().toISOString();
+  const {data,error} = await supabase.from('suppliers').update(row).eq('id',req.params.id).select().single();
+  if (error) return res.status(500).json({error:error.message});
+  res.json(data);
+});
+
 app.delete('/api/suppliers/:id', async (req,res) => {
   if (!dbRequired(res)) return;
   const { error } = await supabase.from('suppliers').delete().eq('id', req.params.id);
