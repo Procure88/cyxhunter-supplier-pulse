@@ -24,6 +24,7 @@
 
 <main class="wrap">
 
+  <!-- DASHBOARD -->
   <section class="panel dashboard-panel">
     <div class="tag">DATABASE OVERVIEW</div>
     <h2>Procurement Intelligence Dashboard</h2>
@@ -33,20 +34,20 @@
     </div>
   </section>
 
+  <!-- NAVIGATION -->
   <nav class="tabs">
     <button class="tab active" data-tab="discover">Supplier Discovery</button>
     <button class="tab" data-tab="pool">Supplier Pool</button>
     <button class="tab" data-tab="prices">Price References</button>
   </nav>
 
-  <!-- SUPPLIER DISCOVERY -->
+  <!-- MODULE 1: SUPPLIER DISCOVERY -->
   <section class="panel tab-panel" id="discover">
-
     <div class="tag">MODULE 01</div>
     <h2>Government Supplier Discovery</h2>
     <p class="muted">
-      Search published Philippine Government Electronic Procurement System (PhilGEPS)
-      award notices using product keywords, supplier names, or both.
+      Search published Philippine Government Electronic Procurement System
+      (PhilGEPS) award notices using product keywords, supplier names, or both.
     </p>
 
     <div class="notice">
@@ -56,11 +57,8 @@
 
     <div class="form-group">
       <label for="file">Upload item specifications or procurement documents</label>
-      <input
-        type="file"
-        id="file"
-        accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff"
-      >
+      <input type="file" id="file"
+        accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff">
       <div class="small muted" id="filemsg">No file selected</div>
       <button type="button" class="btn secondary" id="extract">
         Extract Document Text
@@ -76,11 +74,8 @@
 
     <div class="form-group">
       <label for="query">Item / Product Keywords</label>
-      <input
-        type="text"
-        id="query"
-        placeholder="Example: laptop, printer, air conditioning unit, office furniture"
-      >
+      <input type="text" id="query"
+        placeholder="Example: laptop, printer, air conditioning unit, office furniture">
       <p class="small muted">
         Enter the product, item, equipment or service you want to find.
       </p>
@@ -88,45 +83,33 @@
 
     <div class="form-group">
       <label for="supplierName">Supplier Name (Optional)</label>
-      <input
-        type="text"
-        id="supplierName"
-        placeholder="Enter supplier or business name"
-      >
+      <input type="text" id="supplierName"
+        placeholder="Enter supplier or business name">
       <p class="small muted">
-        Use this field to search a specific company's government award history.
+        Search a specific company's government award history.
         You may search by item, supplier name, or both.
       </p>
     </div>
 
     <div class="form-group">
       <label for="specs">Item Specifications / Additional Details</label>
-      <textarea
-        id="specs"
-        rows="5"
-        placeholder="Paste or review the extracted technical specifications here."
-      ></textarea>
+      <textarea id="specs" rows="5"
+        placeholder="Paste or review the extracted technical specifications here."></textarea>
     </div>
 
     <div class="row search-actions">
       <button type="button" class="btn" id="search">
         Search Government Awards
       </button>
-      <a
-        class="btn secondary"
-        id="externalSearch"
+      <a class="btn secondary" id="externalSearch"
         href="https://www.google.com/search?q=Philippines+government+supplier"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+        target="_blank" rel="noopener noreferrer">
         Search Public Web
       </a>
     </div>
 
     <div id="results" class="results-area">
-      <div class="empty">
-        Search results will appear here.
-      </div>
+      <div class="empty">Search results will appear here.</div>
     </div>
 
     <div class="notice">
@@ -135,17 +118,15 @@
       They are not automatically equivalent to individual unit prices.
       Use the Price References module for comparable unit-price evidence.
     </div>
-
   </section>
 
-  <!-- SUPPLIER POOL -->
+  <!-- MODULE 2: SUPPLIER POOL -->
   <section class="panel tab-panel hidden" id="pool">
-
     <div class="tag">MODULE 02</div>
     <h2>Supplier Database / Supplier Pool</h2>
     <p class="muted">
-      Build and maintain a searchable database of suppliers, including contact
-      details, public source references and verification records.
+      Build and maintain a database of suppliers, including contact details,
+      public source references and verification records.
     </p>
 
     <div class="notice">
@@ -158,78 +139,52 @@
 
       <div class="form-group">
         <label for="sname">Business / Supplier Name *</label>
-        <input
-          type="text"
-          id="sname"
-          placeholder="Registered business or supplier name"
-        >
+        <input type="text" id="sname"
+          placeholder="Registered business or supplier name">
       </div>
 
       <div class="form-group">
         <label for="scategory">Business Category</label>
-        <input
-          type="text"
-          id="scategory"
-          placeholder="Example: IT equipment, office supplies, furniture"
-        >
+        <input type="text" id="scategory"
+          placeholder="Example: IT equipment, office supplies, furniture">
       </div>
 
       <div class="grid-2">
         <div class="form-group">
           <label for="semail">Email Address</label>
-          <input
-            type="email"
-            id="semail"
-            placeholder="supplier@example.com"
-          >
+          <input type="email" id="semail"
+            placeholder="supplier@example.com">
         </div>
-
         <div class="form-group">
           <label for="sphone">Contact Number</label>
-          <input
-            type="text"
-            id="sphone"
-            placeholder="Telephone or mobile number"
-          >
+          <input type="text" id="sphone"
+            placeholder="Telephone or mobile number">
         </div>
       </div>
 
       <div class="form-group">
         <label for="saddress">Business Address</label>
-        <textarea
-          id="saddress"
-          rows="2"
-          placeholder="Complete business address"
-        ></textarea>
+        <textarea id="saddress" rows="2"
+          placeholder="Complete business address"></textarea>
       </div>
 
       <div class="grid-2">
         <div class="form-group">
           <label for="swebsite">Website</label>
-          <input
-            type="url"
-            id="swebsite"
-            placeholder="https://www.example.com"
-          >
+          <input type="url" id="swebsite"
+            placeholder="https://www.example.com">
         </div>
-
         <div class="form-group">
           <label for="scontact">Contact Person</label>
-          <input
-            type="text"
-            id="scontact"
-            placeholder="Name of contact person"
-          >
+          <input type="text" id="scontact"
+            placeholder="Name of contact person">
         </div>
       </div>
 
       <div class="form-group">
         <label for="ssource">Contact Information Source URL</label>
-        <input
-          type="url"
-          id="ssource"
-          placeholder="Link to official website, directory or source"
-        >
+        <input type="url" id="ssource"
+          placeholder="Link to official website, directory or source">
       </div>
     </div>
 
@@ -237,9 +192,7 @@
 
     <div class="form-section">
       <h3>Supplier Verification Record</h3>
-      <p class="small muted">
-        Record how and when supplier information was checked.
-      </p>
+      <p class="small muted">Record how and when supplier information was checked.</p>
 
       <div class="form-group">
         <label for="sstatus">Verification Status</label>
@@ -256,51 +209,36 @@
           <label for="sdate">Verification Date</label>
           <input type="date" id="sdate">
         </div>
-
         <div class="form-group">
           <label for="sverifier">Verified By</label>
-          <input
-            type="text"
-            id="sverifier"
-            placeholder="Name of person who verified"
-          >
+          <input type="text" id="sverifier"
+            placeholder="Name of person who verified">
         </div>
       </div>
 
       <div class="form-group">
         <label for="smethod">Verification Method</label>
-        <input
-          type="text"
-          id="smethod"
-          placeholder="Example: Official website, phone call, business permit"
-        >
+        <input type="text" id="smethod"
+          placeholder="Example: Official website, phone call, business permit">
       </div>
 
       <div class="form-group">
         <label for="sreference">Verification Reference</label>
-        <input
-          type="text"
-          id="sreference"
-          placeholder="Document number, reference or other evidence"
-        >
+        <input type="text" id="sreference"
+          placeholder="Document number, reference or other evidence">
       </div>
 
       <div class="form-group">
         <label for="snotes">Notes / Government Project Information</label>
-        <textarea
-          id="snotes"
-          rows="4"
-          placeholder="Record relevant supplier information, award details or verification notes."
-        ></textarea>
+        <textarea id="snotes" rows="4"
+          placeholder="Record relevant supplier information, award details or verification notes."></textarea>
       </div>
     </div>
 
     <div id="editMode" class="small muted"></div>
 
     <div class="row">
-      <button type="button" class="btn" id="saveSupplier">
-        Save Supplier
-      </button>
+      <button type="button" class="btn" id="saveSupplier">Save Supplier</button>
       <button type="button" class="btn secondary hidden" id="cancelEdit">
         Cancel Edit
       </button>
@@ -327,12 +265,10 @@
     <div id="poolList">
       <div class="empty">Loading supplier records...</div>
     </div>
-
   </section>
 
-  <!-- PRICE REFERENCES -->
+  <!-- MODULE 3: PRICE REFERENCES -->
   <section class="panel tab-panel hidden" id="prices">
-
     <div class="tag">MODULE 03</div>
     <h2>Price References and Market Intelligence</h2>
     <p class="muted">
@@ -352,41 +288,26 @@
 
       <div class="form-group">
         <label for="pitem">Item / Product Name *</label>
-        <input
-          type="text"
-          id="pitem"
-          placeholder="Example: Epson printer, laptop, office chair"
-        >
+        <input type="text" id="pitem"
+          placeholder="Example: Epson printer, laptop, office chair">
       </div>
 
       <div class="form-group">
         <label for="pspec">Specifications</label>
-        <textarea
-          id="pspec"
-          rows="3"
-          placeholder="Brand, model, technical specifications and relevant details"
-        ></textarea>
+        <textarea id="pspec" rows="3"
+          placeholder="Brand, model, technical specifications and relevant details"></textarea>
       </div>
 
       <div class="grid-2">
         <div class="form-group">
           <label for="punit">Unit of Measurement</label>
-          <input
-            type="text"
-            id="punit"
-            placeholder="Unit, set, piece, lot"
-          >
+          <input type="text" id="punit"
+            placeholder="Unit, set, piece, lot">
         </div>
-
         <div class="form-group">
           <label for="pprice">Unit Price (PHP) *</label>
-          <input
-            type="number"
-            id="pprice"
-            min="0"
-            step="0.01"
-            placeholder="0.00"
-          >
+          <input type="number" id="pprice" min="0" step="0.01"
+            placeholder="0.00">
         </div>
       </div>
 
@@ -404,20 +325,13 @@
 
       <div class="form-group">
         <label for="psource">Supplier / Source Name</label>
-        <input
-          type="text"
-          id="psource"
-          placeholder="Supplier, agency or website name"
-        >
+        <input type="text" id="psource"
+          placeholder="Supplier, agency or website name">
       </div>
 
       <div class="form-group">
         <label for="purl">Evidence Source URL</label>
-        <input
-          type="url"
-          id="purl"
-          placeholder="https://..."
-        >
+        <input type="url" id="purl" placeholder="https://...">
       </div>
 
       <div class="form-group">
@@ -436,11 +350,8 @@
 
     <div class="form-group">
       <label for="priceQuery">Search Item Name</label>
-      <input
-        type="text"
-        id="priceQuery"
-        placeholder="Enter item or product name"
-      >
+      <input type="text" id="priceQuery"
+        placeholder="Enter item or product name">
     </div>
 
     <div class="row">
@@ -452,19 +363,24 @@
     <div id="priceResults" class="results-area">
       <div class="empty">Saved price references will appear here.</div>
     </div>
-
   </section>
 
+  <!-- FOOTER / DEVELOPER CREDIT -->
   <footer class="footer">
     <p><strong>CYXHUNTER SUPPLIER PULSE</strong></p>
     <p>Government Supplier Discovery and Price Intelligence</p>
     <p>Data sources: Public PhilGEPS award notices and documented supplier or market references.</p>
+
     <p class="small">
       This system is an information and research aid. Always validate supplier
       eligibility, legal documents, quotations, specifications and procurement
       requirements through the appropriate official channels.
     </p>
-    <p>Version 1.8 — Supplier Search Interface Update</p>
+
+    <div class="divider"></div>
+
+    <p><strong>Developed by Mark Louie Dolot</strong></p>
+    <p class="small">Version 2.0 | © 2026 Cyxhunter Supplier Pulse</p>
   </footer>
 
 </main>
