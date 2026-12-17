@@ -10,11 +10,10 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-
 <header>
   <div class="eyebrow">PHILIPPINE GOVERNMENT PROCUREMENT INTELLIGENCE</div>
   <h1>CYXHUNTER SUPPLIER PULSE</h1>
-  <p>Discover suppliers, review government project history, build a verified supplier database, and monitor price references.</p>
+  <p>Discover suppliers, review government project history, build a supplier database, and monitor market prices.</p>
   <div class="header-meta">
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
@@ -23,8 +22,6 @@
 </header>
 
 <main class="wrap">
-
-  <!-- DASHBOARD -->
   <section class="panel dashboard-panel">
     <div class="tag">DATABASE OVERVIEW</div>
     <h2>Procurement Intelligence Dashboard</h2>
@@ -34,14 +31,13 @@
     </div>
   </section>
 
-  <!-- NAVIGATION -->
   <nav class="tabs">
     <button class="tab active" data-tab="discover">Supplier Discovery</button>
     <button class="tab" data-tab="pool">Supplier Pool</button>
     <button class="tab" data-tab="prices">Price References</button>
   </nav>
 
-  <!-- MODULE 1: SUPPLIER DISCOVERY -->
+  <!-- SUPPLIER DISCOVERY -->
   <section class="panel tab-panel" id="discover">
     <div class="tag">MODULE 01</div>
     <h2>Government Supplier Discovery</h2>
@@ -69,16 +65,13 @@
     </div>
 
     <div class="divider"></div>
-
     <h3>Search PhilGEPS Award Notices</h3>
 
     <div class="form-group">
       <label for="query">Item / Product Keywords</label>
       <input type="text" id="query"
         placeholder="Example: laptop, printer, air conditioning unit, office furniture">
-      <p class="small muted">
-        Enter the product, item, equipment or service you want to find.
-      </p>
+      <p class="small muted">Enter the product, item, equipment or service you want to find.</p>
     </div>
 
     <div class="form-group">
@@ -98,14 +91,10 @@
     </div>
 
     <div class="row search-actions">
-      <button type="button" class="btn" id="search">
-        Search Government Awards
-      </button>
+      <button type="button" class="btn" id="search">Search Government Awards</button>
       <a class="btn secondary" id="externalSearch"
         href="https://www.google.com/search?q=Philippines+government+supplier"
-        target="_blank" rel="noopener noreferrer">
-        Search Public Web
-      </a>
+        target="_blank" rel="noopener noreferrer">Search Public Web</a>
     </div>
 
     <div id="results" class="results-area">
@@ -120,13 +109,13 @@
     </div>
   </section>
 
-  <!-- MODULE 2: SUPPLIER POOL -->
+  <!-- SUPPLIER POOL -->
   <section class="panel tab-panel hidden" id="pool">
     <div class="tag">MODULE 02</div>
     <h2>Supplier Database / Supplier Pool</h2>
     <p class="muted">
-      Build and maintain a database of suppliers, including contact details,
-      public source references and verification records.
+      Build and maintain a searchable database of suppliers, including contact
+      details, public source references and verification records.
     </p>
 
     <div class="notice">
@@ -139,8 +128,7 @@
 
       <div class="form-group">
         <label for="sname">Business / Supplier Name *</label>
-        <input type="text" id="sname"
-          placeholder="Registered business or supplier name">
+        <input type="text" id="sname" placeholder="Registered business or supplier name">
       </div>
 
       <div class="form-group">
@@ -152,32 +140,27 @@
       <div class="grid-2">
         <div class="form-group">
           <label for="semail">Email Address</label>
-          <input type="email" id="semail"
-            placeholder="supplier@example.com">
+          <input type="email" id="semail" placeholder="supplier@example.com">
         </div>
         <div class="form-group">
           <label for="sphone">Contact Number</label>
-          <input type="text" id="sphone"
-            placeholder="Telephone or mobile number">
+          <input type="text" id="sphone" placeholder="Telephone or mobile number">
         </div>
       </div>
 
       <div class="form-group">
         <label for="saddress">Business Address</label>
-        <textarea id="saddress" rows="2"
-          placeholder="Complete business address"></textarea>
+        <textarea id="saddress" rows="2" placeholder="Complete business address"></textarea>
       </div>
 
       <div class="grid-2">
         <div class="form-group">
           <label for="swebsite">Website</label>
-          <input type="url" id="swebsite"
-            placeholder="https://www.example.com">
+          <input type="url" id="swebsite" placeholder="https://www.example.com">
         </div>
         <div class="form-group">
           <label for="scontact">Contact Person</label>
-          <input type="text" id="scontact"
-            placeholder="Name of contact person">
+          <input type="text" id="scontact" placeholder="Name of contact person">
         </div>
       </div>
 
@@ -236,12 +219,9 @@
     </div>
 
     <div id="editMode" class="small muted"></div>
-
     <div class="row">
       <button type="button" class="btn" id="saveSupplier">Save Supplier</button>
-      <button type="button" class="btn secondary hidden" id="cancelEdit">
-        Cancel Edit
-      </button>
+      <button type="button" class="btn secondary hidden" id="cancelEdit">Cancel Edit</button>
     </div>
 
     <div class="divider"></div>
@@ -251,38 +231,74 @@
         <h3>Saved Supplier Records</h3>
         <p class="small muted">Your saved supplier database.</p>
       </div>
-      <button type="button" class="btn secondary" id="refreshPool">
-        Refresh Database
-      </button>
+      <button type="button" class="btn secondary" id="refreshPool">Refresh Database</button>
     </div>
 
-    <p>
-      <a class="quiet" href="/api/export/suppliers.csv">
-        Export Supplier Database CSV ↓
-      </a>
-    </p>
+    <p><a class="quiet" href="/api/export/suppliers.csv">Export Supplier Database CSV ↓</a></p>
 
     <div id="poolList">
       <div class="empty">Loading supplier records...</div>
     </div>
   </section>
 
-  <!-- MODULE 3: PRICE REFERENCES -->
+  <!-- PRICE REFERENCES -->
   <section class="panel tab-panel hidden" id="prices">
     <div class="tag">MODULE 03</div>
     <h2>Price References and Market Intelligence</h2>
     <p class="muted">
-      Save and compare supplier quotations, historical prices and other
-      documented price references.
+      Search public online product prices, save supplier quotations,
+      and compare documented price references.
     </p>
 
     <div class="notice">
       Use comparable specifications, units of measurement, quantities,
       VAT treatment and delivery terms when evaluating prices.
-      A historical award amount should not be treated as a current unit price
-      without supporting evidence.
+      Historical award amounts are not automatically current unit prices.
     </div>
 
+    <!-- ONLINE PRICE SEARCH -->
+    <div class="form-section">
+      <h3>Online Market Price Search</h3>
+      <p class="small muted">
+        Search publicly accessible web pages for product prices in Philippine pesos.
+        No paid search API subscription is required.
+      </p>
+
+      <div class="form-group">
+        <label for="onlinePriceItem">Item / Product Name *</label>
+        <input type="text" id="onlinePriceItem"
+          placeholder="Example: Epson EcoTank L5290 printer">
+      </div>
+
+      <div class="form-group">
+        <label for="onlinePriceSpecs">Technical Specifications</label>
+        <textarea id="onlinePriceSpecs" rows="3"
+          placeholder="Brand, model, capacity, features and other specifications"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="onlinePriceUnit">Unit of Measurement</label>
+        <input type="text" id="onlinePriceUnit" placeholder="Piece, unit, set, box">
+      </div>
+
+      <button type="button" class="btn" id="searchOnlinePrices">
+        Search Online Prices
+      </button>
+
+      <div id="onlinePriceResults" class="results-area">
+        <div class="empty">Online price search results will appear here.</div>
+      </div>
+
+      <p class="small muted">
+        Online prices are indicative references only. Websites may restrict access,
+        and not every listing will expose a verifiable price. Confirm current prices,
+        availability, delivery charges and VAT directly with the seller.
+      </p>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- MANUAL PRICE REFERENCE -->
     <div class="form-section">
       <h3>Add Price Reference</h3>
 
@@ -301,13 +317,11 @@
       <div class="grid-2">
         <div class="form-group">
           <label for="punit">Unit of Measurement</label>
-          <input type="text" id="punit"
-            placeholder="Unit, set, piece, lot">
+          <input type="text" id="punit" placeholder="Unit, set, piece, lot">
         </div>
         <div class="form-group">
           <label for="pprice">Unit Price (PHP) *</label>
-          <input type="number" id="pprice" min="0" step="0.01"
-            placeholder="0.00">
+          <input type="number" id="pprice" min="0" step="0.01" placeholder="0.00">
         </div>
       </div>
 
@@ -339,19 +353,15 @@
         <input type="date" id="pdate">
       </div>
 
-      <button type="button" class="btn" id="savePrice">
-        Save Price Reference
-      </button>
+      <button type="button" class="btn" id="savePrice">Save Price Reference</button>
     </div>
 
     <div class="divider"></div>
 
     <h3>Search Saved Price References</h3>
-
     <div class="form-group">
       <label for="priceQuery">Search Item Name</label>
-      <input type="text" id="priceQuery"
-        placeholder="Enter item or product name">
+      <input type="text" id="priceQuery" placeholder="Enter item or product name">
     </div>
 
     <div class="row">
@@ -365,26 +375,167 @@
     </div>
   </section>
 
-  <!-- FOOTER / DEVELOPER CREDIT -->
   <footer class="footer">
     <p><strong>CYXHUNTER SUPPLIER PULSE</strong></p>
     <p>Government Supplier Discovery and Price Intelligence</p>
     <p>Data sources: Public PhilGEPS award notices and documented supplier or market references.</p>
-
     <p class="small">
       This system is an information and research aid. Always validate supplier
       eligibility, legal documents, quotations, specifications and procurement
       requirements through the appropriate official channels.
     </p>
-
-    <div class="divider"></div>
-
-    <p><strong>Developed by Mark Louie Dolot</strong></p>
-    <p class="small">Version 2.0 | © 2026 Cyxhunter Supplier Pulse</p>
+    <p>Developed by Mark Louie Dolot</p>
+    <p>Version 2.1 — Online Price Search Interface</p>
   </footer>
-
 </main>
 
 <script src="/app.js" defer></script>
+
+<!-- ONLINE PRICE SEARCH -->
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[char]));
+  }
+
+  function safeLink(value) {
+    try {
+      const url = new URL(value);
+      return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function peso(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 'Price not stated';
+    return '₱' + number.toLocaleString('en-PH', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+
+  let onlineResults = [];
+
+  $('searchOnlinePrices').addEventListener('click', async () => {
+    const item = $('onlinePriceItem').value.trim();
+    const specifications = $('onlinePriceSpecs').value.trim();
+    const unit = $('onlinePriceUnit').value.trim();
+    const output = $('onlinePriceResults');
+    const button = $('searchOnlinePrices');
+
+    if (!item) {
+      alert('Please enter an item or product name.');
+      $('onlinePriceItem').focus();
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = 'Searching public sources...';
+    output.innerHTML = '<div class="empty">Searching for publicly accessible product prices. Please wait...</div>';
+
+    try {
+      const response = await fetch('/api/price-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item, specifications, unit })
+      });
+
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error('The server returned an unreadable response.');
+      }
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Online price search failed.');
+      }
+
+      onlineResults = data.results || data.prices || [];
+
+      if (!onlineResults.length) {
+        output.innerHTML =
+          '<div class="empty">No verifiable online prices were found. Try a shorter product name or a specific brand and model.</div>' +
+          `<p class="notice">${escapeHtml(data.note || '')}</p>`;
+        return;
+      }
+
+      const summary = data.summary || {};
+      const summaryHtml = `
+        <div class="metric">
+          <span>Price results: <b>${onlineResults.length}</b></span>
+          <span>Lowest: <b>${summary.low != null ? peso(summary.low) : 'Not available'}</b></span>
+          <span>Median: <b>${summary.median != null ? peso(summary.median) : 'Not available'}</b></span>
+          <span>Highest: <b>${summary.high != null ? peso(summary.high) : 'Not available'}</b></span>
+        </div>`;
+
+      const cards = onlineResults.map((result, index) => {
+        const url = safeLink(result.source_url || result.url);
+        const price = result.unit_price ?? result.price;
+        const seller = result.seller || result.source_name || 'Public website';
+        const title = result.item_name || result.title || item;
+        const observed = result.observed_at || '';
+        const evidence = result.evidence_type || 'Public page price evidence';
+
+        return `
+          <article class="price-card">
+            <b>${escapeHtml(title)}</b>
+            <div class="amount">${price != null ? peso(price) : 'Price not stated'}</div>
+            <div class="meta">
+              Source: ${escapeHtml(seller)}
+              ${unit ? ' · Unit: ' + escapeHtml(unit) : ''}
+              ${observed ? ' · Observed: ' + escapeHtml(observed) : ''}
+            </div>
+            <div class="meta">${escapeHtml(evidence)}</div>
+            ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
+            ${price != null && Number(price) > 0 ? `
+              <button type="button" class="btn secondary" data-save-online="${index}">
+                Use This Price
+              </button>` : ''}
+          </article>`;
+      }).join('');
+
+      output.innerHTML = summaryHtml + cards +
+        `<p class="notice">${escapeHtml(data.note || 'Online prices are indicative and must be confirmed with the seller.')}</p>`;
+
+      output.querySelectorAll('[data-save-online]').forEach(button => {
+        button.addEventListener('click', () => {
+          const result = onlineResults[Number(button.dataset.saveOnline)];
+          if (!result) return;
+
+          $('pitem').value = result.item_name || result.title || item;
+          $('pspec').value = specifications;
+          $('punit').value = unit;
+          $('pprice').value = result.unit_price ?? result.price ?? '';
+          $('ptype').value = 'Online retail price';
+          $('psource').value = result.seller || result.source_name || 'Public website';
+          $('purl').value = result.source_url || result.url || '';
+          $('pdate').value = new Date().toISOString().slice(0, 10);
+
+          $('pitem').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('pitem').focus();
+          alert('Price details transferred to the Add Price Reference form. Review the information, then click Save Price Reference.');
+        });
+      });
+
+    } catch (error) {
+      output.innerHTML = `<p class="notice">${escapeHtml(error.message)}</p>`;
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Search Online Prices';
+    }
+  });
+})();
+</script>
 </body>
 </html>
