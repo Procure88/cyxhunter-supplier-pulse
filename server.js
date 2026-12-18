@@ -30,7 +30,7 @@ function makeSearchTerms(text) {
 }
 function awardShape(a) {
   const awardee = a.awardee_name || a.awardee || a.suppliers?.map(s => s.name).filter(Boolean).join(', ') || a.supplier?.name || '';
-  const number = a.award_number || a.awardNumber || a.id || null;
+  const number = a.award_number || a.awardNumber || a.id || a.philgeps_award_id || null;
   return {
     philgeps_award_id: number ? String(number) : null,
     award_number: number ? String(number) : null,
@@ -46,62 +46,104 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.3', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.5.0', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
 
-// Cached PhilGEPS source monitor. A fresh check is performed at most once per
-// 20 minutes across all visitors; browser clients refresh this endpoint every 20 minutes.
+// Dual-source monitoring. Each official source has an independent cache,
+// timestamp and in-flight check. A source failure never blocks the other source.
 const PHILGEPS_STATUS_TTL_MS = 20 * 60 * 1000;
-let philgepsStatusCache = null;
-let philgepsStatusCheckedAt = 0;
-let philgepsStatusCheckInFlight = null;
+const SOURCE1_URL = 'https://philgeps.gov.ph/Indexes/getAwardNotices';
+const SOURCE2_URL = 'https://ps-philgeps.gov.ph/home/index.php/bid-opportunities/notice-of-award-2';
+const sourceStatus = {
+  source1: { cache: null, checkedAt: 0, inFlight: null },
+  source2: { cache: null, checkedAt: 0, inFlight: null }
+};
+
+async function fetchOfficialHtml(url, label) {
+  let lastReason = `${label} did not return a usable response.`;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(url, {
+        method: 'GET', redirect: 'follow', signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.0)',
+          'Accept': 'text/html,application/xhtml+xml'
+        }
+      });
+      const html = await response.text();
+      if (response.ok) return { response, html };
+      lastReason = `${label} returned HTTP ${response.status}.`;
+      if (![502, 503, 504].includes(response.status)) break;
+    } catch (error) {
+      lastReason = error.name === 'AbortError'
+        ? `${label} source check timed out.`
+        : `${label} source could not be reached: ${error.message}`;
+    } finally { clearTimeout(timeout); }
+    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+  }
+  throw new Error(lastReason);
+}
 
 async function checkPhilGEPSSource() {
-  if (philgepsStatusCheckInFlight) return philgepsStatusCheckInFlight;
-  philgepsStatusCheckInFlight = (async () => {
-    const url = 'https://philgeps.gov.ph/Indexes/getAwardNotices';
-    let lastReason = 'PhilGEPS did not return a usable response.';
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      try {
-        const response = await fetch(url, {
-          method: 'GET', redirect: 'follow', signal: controller.signal,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.4.3)',
-            'Accept': 'text/html,application/xhtml+xml'
-          }
-        });
-        const html = await response.text();
-        const looksLikePhilGEPS = /philgeps|award notice/i.test(html) && /<html|<!doctype/i.test(html);
-        const hasExpectedForm = /searchAwardNoticeNo|searchLineItem|csrfToken|_csrfToken/i.test(html);
-        if (response.ok && looksLikePhilGEPS && hasExpectedForm) {
-          return { status: 'online', online: true, message: 'PhilGEPS source is available.', checked_at: new Date().toISOString(), http_status: response.status, source_url: url };
-        }
-        lastReason = !response.ok ? `PhilGEPS returned HTTP ${response.status}.` : 'PhilGEPS returned a page that could not be verified.';
-        if (![502,503,504].includes(response.status)) break;
-      } catch (error) {
-        lastReason = error.name === 'AbortError' ? 'PhilGEPS source check timed out.' : `PhilGEPS source could not be reached: ${error.message}`;
-      } finally { clearTimeout(timeout); }
-      if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+  const { response, html } = await fetchOfficialHtml(SOURCE1_URL, 'PhilGEPS');
+  const looksLikePhilGEPS = /philgeps|award notice/i.test(html) && /<html|<!doctype/i.test(html);
+  const hasExpectedForm = /searchAwardNoticeNo|searchLineItem|csrfToken|_csrfToken/i.test(html);
+  if (!looksLikePhilGEPS || !hasExpectedForm) throw new Error('PhilGEPS returned a page that could not be verified.');
+  return { id: 'source1', name: 'PhilGEPS Award Notices', status: 'online', online: true,
+    message: 'PhilGEPS source is available.', checked_at: new Date().toISOString(),
+    http_status: response.status, source_url: SOURCE1_URL };
+}
+
+async function checkPSPhilGEPSSource() {
+  const { response, html } = await fetchOfficialHtml(SOURCE2_URL, 'PS-PhilGEPS');
+  const hasNoticePage = /notice of award/i.test(html) &&
+    (/Page\s+\d+\s+of\s+\d+/i.test(html) || /bid-opportunities\/notice-of-award-2/i.test(html)) &&
+    /<a\b/i.test(html);
+  if (!hasNoticePage) throw new Error('PS-PhilGEPS returned a page that could not be verified as its Notice of Award listing.');
+  return { id: 'source2', name: 'PS-PhilGEPS Notice of Award', status: 'online', online: true,
+    message: 'PS-PhilGEPS Notice of Award source is available.', checked_at: new Date().toISOString(),
+    http_status: response.status, source_url: SOURCE2_URL };
+}
+
+async function getSourceStatus(key, checker) {
+  const state = sourceStatus[key];
+  if (state.inFlight) return state.inFlight;
+  if (state.cache && Date.now() - state.checkedAt < PHILGEPS_STATUS_TTL_MS) return state.cache;
+  state.inFlight = (async () => {
+    try {
+      state.cache = await checker();
+    } catch (error) {
+      state.cache = { id: key, name: key === 'source1' ? 'PhilGEPS Award Notices' : 'PS-PhilGEPS Notice of Award',
+        status: 'offline', online: false, message: 'Source data is offline. Check later.',
+        detail: error.message, checked_at: new Date().toISOString(),
+        source_url: key === 'source1' ? SOURCE1_URL : SOURCE2_URL };
     }
-    return { status: 'offline', online: false, message: 'Source data is offline. Check later.', detail: lastReason, checked_at: new Date().toISOString(), source_url: url };
+    state.checkedAt = Date.now();
+    return state.cache;
   })();
-  try { return await philgepsStatusCheckInFlight; }
-  finally { philgepsStatusCheckInFlight = null; }
+  try { return await state.inFlight; }
+  finally { state.inFlight = null; }
 }
 
 app.get('/api/philgeps/status', async (_req, res) => {
-  try {
-    const now = Date.now();
-    if (!philgepsStatusCache || now - philgepsStatusCheckedAt >= PHILGEPS_STATUS_TTL_MS) {
-      philgepsStatusCache = await checkPhilGEPSSource();
-      philgepsStatusCheckedAt = Date.now();
-    }
-    res.set('Cache-Control', 'no-store');
-    res.json({ ...philgepsStatusCache, next_check_after_seconds: Math.max(0, Math.ceil((PHILGEPS_STATUS_TTL_MS - (Date.now() - philgepsStatusCheckedAt)) / 1000)) });
-  } catch (error) {
-    res.status(200).json({ status: 'offline', online: false, message: 'Source data is offline. Check later.', detail: error.message, checked_at: new Date().toISOString() });
-  }
+  const [source1, source2] = await Promise.all([
+    getSourceStatus('source1', checkPhilGEPSSource),
+    getSourceStatus('source2', checkPSPhilGEPSSource)
+  ]);
+  const remaining = key => Math.max(0, Math.ceil((PHILGEPS_STATUS_TTL_MS - (Date.now() - sourceStatus[key].checkedAt)) / 1000));
+  res.set('Cache-Control', 'no-store');
+  // Keep the original top-level fields for compatibility with the v2.4.3 dashboard.
+  res.json({
+    ...source1,
+    online: source1.online || source2.online,
+    status: source1.online || source2.online ? 'online' : 'offline',
+    message: source1.online || source2.online
+      ? 'At least one official PhilGEPS source is available.'
+      : 'Both official sources are currently unavailable.',
+    sources: { source1, source2 },
+    next_check_after_seconds: Math.min(remaining('source1'), remaining('source2'))
+  });
 });
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
@@ -124,31 +166,152 @@ app.post('/api/extract', upload.single('file'), async (req,res) => {
   } catch(e) { res.status(500).json({error:'Could not read the file: '+e.message}); }
 });
 
+// Decode common HTML entities without adding a scraping dependency.
+function psDecodeHtml(value) {
+  return String(value || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+function psStripHtml(value) {
+  return psDecodeHtml(String(value || '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).trim();
+}
+function psNormalize(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function psParseListing(html, pageUrl = SOURCE2_URL) {
+  const records = [];
+  const rows = String(html || '').match(/<tr\b[\s\S]*?<\/tr>/gi) || [];
+  for (const row of rows) {
+    const anchor = row.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    if (!anchor) continue;
+    const title = psStripHtml(anchor[2]);
+    if (!title || !/notice|award|framework agreement/i.test(title)) continue;
+    let url;
+    try { url = new URL(psDecodeHtml(anchor[1]), pageUrl).toString(); } catch { continue; }
+    if (!/^https:\/\/ps-philgeps\.gov\.ph\//i.test(url)) continue;
+    const cells = (row.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi) || []).map(psStripHtml);
+    const dateText = cells.find(x => /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/.test(x)) || '';
+    const dateMatch = dateText.match(/\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/);
+    const slug = url.split('/').filter(Boolean).pop() || title;
+    records.push({
+      award_number: (title.match(/\b(?:IBAC-NOA|PB|SVP|APC)[-\s]?[A-Z0-9-]{3,}\b/i) || [])[0] || null,
+      philgeps_award_id: 'PSDBM:' + slug,
+      project_title: title,
+      procuring_entity: /procurement service|ps-dbm/i.test(title) ? 'Procurement Service - Department of Budget and Management (PS-DBM)' : '',
+      awardee_name: '',
+      contract_amount: null,
+      currency: 'PHP',
+      award_date: dateMatch ? dateMatch[0] : null,
+      status: 'Published',
+      source_url: url,
+      source_name: 'PS-PhilGEPS Notice of Award',
+      source_checked_at: new Date().toISOString(),
+      extraction_note: 'Listing title and created date extracted from the official PS-PhilGEPS Notice of Award index. Awardee and contract amount are not assumed when not displayed in the listing.'
+    });
+  }
+  return records;
+}
+async function searchPSPhilGEPS(query, awardee, maxPages = 3) {
+  const all = [];
+  const seenPages = new Set();
+  for (let page = 0; page < maxPages; page++) {
+    const pageUrl = page === 0 ? SOURCE2_URL : `${SOURCE2_URL}?start=${page * 20}`;
+    if (seenPages.has(pageUrl)) break;
+    seenPages.add(pageUrl);
+    const { html } = await fetchOfficialHtml(pageUrl, 'PS-PhilGEPS');
+    const records = psParseListing(html, pageUrl);
+    all.push(...records);
+    // The Joomla page uses a numbered pagination control. Stop if this page
+    // contains no records or the source no longer exposes a next-page marker.
+    if (!records.length || !new RegExp(`(?:start=|/)(?:${(page + 2) * 20})(?:["'&?]|$)`, 'i').test(html)) break;
+  }
+  const q = psNormalize(query), a = psNormalize(awardee);
+  return all.filter(r => {
+    const hay = psNormalize(r.project_title + ' ' + r.procuring_entity);
+    const queryMatch = !q || q.split(' ').filter(Boolean).some(token => hay.includes(token));
+    const awardeeMatch = !a || psNormalize(r.awardee_name).includes(a);
+    return queryMatch && awardeeMatch;
+  });
+}
+function dedupeAwardRecords(records) {
+  const map = new Map();
+  for (const record of records) {
+    const officialNo = psNormalize(record.award_number || record.philgeps_award_id);
+    const composite = [
+      psNormalize(record.project_title), psNormalize(record.procuring_entity),
+      psNormalize(record.awardee_name), psNormalize(record.award_date)
+    ].join('|');
+    const key = officialNo && !officialNo.startsWith('psdbm ')
+      ? 'number:' + officialNo
+      : 'composite:' + composite;
+    if (!map.has(key)) map.set(key, record);
+    else {
+      const old = map.get(key);
+      map.set(key, { ...old, ...Object.fromEntries(Object.entries(record).filter(([,v]) => v !== null && v !== '' && v !== undefined)) });
+    }
+  }
+  return [...map.values()];
+}
+
 app.post('/api/search-awards', async (req,res) => {
   const q = clean(req.body.query);
   const awardee = clean(req.body.awardee);
-  if (!q && !awardee && !clean(req.body.awardNoticeNumber) && !clean(req.body.referenceNumber)) return res.status(400).json({error:'Enter an item, supplier, award number, or reference number.'});
+  if (!q && !awardee && !clean(req.body.awardNoticeNumber) && !clean(req.body.referenceNumber))
+    return res.status(400).json({error:'Enter an item, supplier, award number, or reference number.'});
+  const maxDetails = Math.min(Math.max(Number(req.body.detailLimit)||20, 0), 30);
+  const sourceResults = { source1: { online: false, count: 0, error: null }, source2: { online: false, count: 0, error: null } };
+  const gathered = [];
+
+  // Search each source independently. An outage in one never prevents results from the other.
   try {
-    const result = await searchAwardNotices({
-      query:q, awardee,
-      awardNoticeNumber:clean(req.body.awardNoticeNumber),
-      referenceNumber:clean(req.body.referenceNumber),
-      dateFrom:clean(req.body.dateFrom), dateTo:clean(req.body.dateTo)
+    const status = await getSourceStatus('source1', checkPhilGEPSSource);
+    sourceResults.source1.online = status.online;
+    if (status.online) {
+      const result = await searchAwardNotices({
+        query:q, awardee,
+        awardNoticeNumber:clean(req.body.awardNoticeNumber),
+        referenceNumber:clean(req.body.referenceNumber),
+        dateFrom:clean(req.body.dateFrom), dateTo:clean(req.body.dateTo)
+      });
+      const selected = (result.records || []).slice(0, maxDetails);
+      const detailed = await Promise.all(selected.map(async a => {
+        try { return await getAwardDetail(a.award_number, a.source_url); }
+        catch (e) { return {...a, detail_error:e.message}; }
+      }));
+      const source1Rows = [...detailed, ...(result.records || []).slice(maxDetails)]
+        .map(a => ({ ...a, source_name: 'PhilGEPS Award Notices', source_checked_at: new Date().toISOString() }));
+      gathered.push(...source1Rows);
+      sourceResults.source1.count = source1Rows.length;
+    } else sourceResults.source1.error = status.detail || status.message;
+  } catch (error) { sourceResults.source1.error = error.message; }
+
+  try {
+    const status = await getSourceStatus('source2', checkPSPhilGEPSSource);
+    sourceResults.source2.online = status.online;
+    if (status.online) {
+      const rows = await searchPSPhilGEPS(q, awardee, 3);
+      gathered.push(...rows);
+      sourceResults.source2.count = rows.length;
+    } else sourceResults.source2.error = status.detail || status.message;
+  } catch (error) { sourceResults.source2.error = error.message; }
+
+  const awards = dedupeAwardRecords(gathered);
+  if (!awards.length && !sourceResults.source1.online && !sourceResults.source2.online) {
+    return res.status(502).json({
+      error:'Both official award-notice sources are currently unavailable.',
+      sources:sourceResults,
+      source1Url:SOURCE1_URL, source2Url:SOURCE2_URL
     });
-    const maxDetails = Math.min(Math.max(Number(req.body.detailLimit)||20, 0), 30);
-    const selected = result.records.slice(0, maxDetails);
-    const detailed = await Promise.all(selected.map(async a => {
-      try { return await getAwardDetail(a.award_number, a.source_url); }
-      catch (e) { return {...a, detail_error:e.message}; }
-    }));
-    const awards = [...detailed, ...result.records.slice(maxDetails)];
-    res.json({query:q || awardee, count:awards.length, total:result.total, awards,
-      source:'PS-PhilGEPS official Award Notices',
-      pagination:'The portal displays paginated results. This version retrieves the first filtered result page; further-page retrieval will be added after the portal pagination behavior is verified.',
-      note:'Only records returned by the public portal are shown. Missing results do not prove that a supplier has no government project history. Contract amounts are total award values, not unit prices.'});
-  } catch(e) {
-    res.status(502).json({error:'PhilGEPS search failed: '+e.message, sourceStatus:'offline', sourceMessage:'Source data is offline. Check later.', fallbackUrl:'https://philgeps.gov.ph/Indexes/getAwardNotices'});
   }
+  res.json({
+    query:q || awardee, count:awards.length, total:awards.length, awards,
+    sources:sourceResults,
+    source:'Official PhilGEPS and PS-PhilGEPS Notice of Award pages',
+    deduplication:'Records are consolidated by award number where available; otherwise by normalized project title, procuring entity, awardee and award date. Source URL and source name are retained.',
+    note:'PS-PhilGEPS listing records may provide only a title and created date. Awardee and contract amount remain blank unless explicitly extracted from a source record. Missing results do not prove that a supplier has no government project history. Contract amounts are total award values, not unit prices.'
+  });
 });
 
 app.get('/api/award-detail/:awardNumber', async (req,res) => {
@@ -601,7 +764,7 @@ app.post('/api/price-search',async(req,res)=>{
         if(lookupError)throw lookupError;
         if(existing&&existing.length){autoSave.duplicates++;continue;}
         const provenance=[
-          'Automatically captured by Cyxhunter Supplier Pulse v2.4.3.',
+          'Automatically captured by Automatically captured by Cyxhunter Supplier Pulse v2.5.0.',
           'Original displayed price: '+result.original_price+' '+result.original_currency+'.',
           result.exchange_rate!=null?'PHP conversion: '+result.exchange_rate+' ('+result.exchange_rate_source+', '+(result.exchange_rate_date||'date unavailable')+').':'',
           'Evidence: '+(result.evidence_type||'Public product listing')+'.',
