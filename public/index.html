@@ -45,13 +45,19 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.4.3</span>
+    <span class="pill">VERSION 2.5.0</span>
   </div>
   <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
     <span class="status-dot" aria-hidden="true"></span>
-    <span class="status-label">PHILGEPS SOURCE: CHECKING</span>
-    <span id="philgepsSourceMessage" class="status-detail">Checking official source availability...</span>
+    <span id="philgepsSourceLabel" class="status-label">PHILGEPS SOURCE 1: CHECKING</span>
+    <span id="philgepsSourceMessage" class="status-detail">Checking official PhilGEPS award notices...</span>
     <span id="philgepsSourceChecked" class="status-detail"></span>
+  </div>
+  <div id="psPhilgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
+    <span class="status-dot" aria-hidden="true"></span>
+    <span id="psPhilgepsSourceLabel" class="status-label">PHILGEPS SOURCE 2: CHECKING</span>
+    <span id="psPhilgepsSourceMessage" class="status-detail">Checking PS-PhilGEPS Notice of Award...</span>
+    <span id="psPhilgepsSourceChecked" class="status-detail"></span>
   </div>
   <div class="cyx-clock" aria-label="Current Philippine date and time">
     <div><span class="clock-label">Philippine date</span><span id="cyxCurrentDate" class="clock-detail">Loading date...</span></div>
@@ -424,7 +430,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.4.3 — Automatic Price Capture and 20% Estimate Adjustment</p>
+    <p>Version 2.5.0 — Dual Official PhilGEPS Source Monitoring</p>
   </footer>
 </main>
 
@@ -616,47 +622,94 @@
 })();
 </script>
 
-<!-- PHILGEPS SOURCE AVAILABILITY MONITOR: initial check + 20-minute refresh -->
+<!-- DUAL PHILGEPS SOURCE AVAILABILITY MONITOR: initial check + 20-minute refresh -->
 <script>
 (() => {
-  const box = document.getElementById('philgepsSourceStatus');
-  const message = document.getElementById('philgepsSourceMessage');
-  const checked = document.getElementById('philgepsSourceChecked');
-  if (!box || !message || !checked) return;
+  const sources = [
+    {
+      key: 'source1',
+      box: document.getElementById('philgepsSourceStatus'),
+      label: document.getElementById('philgepsSourceLabel'),
+      message: document.getElementById('philgepsSourceMessage'),
+      checked: document.getElementById('philgepsSourceChecked'),
+      title: 'PHILGEPS SOURCE 1'
+    },
+    {
+      key: 'source2',
+      box: document.getElementById('psPhilgepsSourceStatus'),
+      label: document.getElementById('psPhilgepsSourceLabel'),
+      message: document.getElementById('psPhilgepsSourceMessage'),
+      checked: document.getElementById('psPhilgepsSourceChecked'),
+      title: 'PHILGEPS SOURCE 2'
+    }
+  ];
+  if (sources.some(source => !source.box || !source.label || !source.message || !source.checked)) return;
+
   const CHECK_INTERVAL_MS = 20 * 60 * 1000;
   let checking = false;
+
   function formatChecked(value) {
-    if (!value) return '';
+    if (!value) return 'Last checked: Not yet checked';
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '' : 'Last checked: ' + new Intl.DateTimeFormat('en-PH', { timeZone:'Asia/Manila', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:true }).format(date) + ' PHT';
+    if (Number.isNaN(date.getTime())) return 'Last checked: Time unavailable';
+    return 'Last checked: ' + new Intl.DateTimeFormat('en-PH', {
+      timeZone: 'Asia/Manila',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    }).format(date) + ' PHT';
   }
+
+  function renderSource(source, result) {
+    const online = result && (result.online === true || result.status === 'online');
+    source.box.className = 'philgeps-source-status ' + (online ? 'online' : 'offline');
+    source.label.textContent = source.title + ': ' + (online ? 'ONLINE' : 'OFFLINE');
+    source.message.textContent = online
+      ? (result.message || 'Official source is responding.')
+      : (result.message || 'Source data is offline. The other source can still be used.');
+    source.checked.textContent = formatChecked(result && result.checked_at);
+    source.box.title = result && result.detail ? result.detail : (result && result.source_url ? result.source_url : '');
+  }
+
   async function refreshPhilGEPSStatus() {
     if (checking) return;
     checking = true;
-    box.className = 'philgeps-source-status checking';
-    box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: CHECKING';
-    message.textContent = 'Checking official source availability...';
+    sources.forEach(source => {
+      source.box.className = 'philgeps-source-status checking';
+      source.label.textContent = source.title + ': CHECKING';
+      source.message.textContent = 'Checking source availability...';
+    });
+
     try {
-      const response = await fetch('/api/philgeps/status', { cache:'no-store' });
+      const response = await fetch('/api/philgeps/status', { cache: 'no-store' });
       const data = await response.json();
-      if (data.online === true && data.status === 'online') {
-        box.className = 'philgeps-source-status online';
-        box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: ONLINE';
-        message.textContent = data.message || 'PhilGEPS source is available.';
-      } else {
-        box.className = 'philgeps-source-status offline';
-        box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: OFFLINE';
-        message.textContent = 'Source data is offline. Check later.';
-        if (data.detail) box.title = data.detail;
-      }
-      checked.textContent = formatChecked(data.checked_at);
+      if (!response.ok) throw new Error(data.error || 'Status request failed.');
+
+      // Version 2.5.0 returns independent source objects. The top-level
+      // fields remain a fallback for compatibility with an older server.
+      const source1 = data.sources && data.sources.source1
+        ? data.sources.source1
+        : { online: data.online, status: data.status, checked_at: data.checked_at, message: data.message, detail: data.detail, source_url: data.source_url };
+      const source2 = data.sources && data.sources.source2
+        ? data.sources.source2
+        : { online: false, status: 'offline', checked_at: null, message: 'Second source status is not available. Deploy server.js v2.5.0.' };
+
+      renderSource(sources[0], source1);
+      renderSource(sources[1], source2);
     } catch (error) {
-      box.className = 'philgeps-source-status offline';
-      box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: OFFLINE';
-      message.textContent = 'Source data is offline. Check later.';
-      checked.textContent = 'Status check unavailable';
-    } finally { checking = false; }
+      sources.forEach(source => {
+        source.box.className = 'philgeps-source-status offline';
+        source.label.textContent = source.title + ': STATUS UNAVAILABLE';
+        source.message.textContent = 'Unable to retrieve this source status from the app server.';
+        source.checked.textContent = 'Last checked: Status request failed';
+        source.box.title = String(error && error.message ? error.message : error);
+      });
+    } finally {
+      checking = false;
+    }
   }
+
   refreshPhilGEPSStatus();
   window.setInterval(refreshPhilGEPSStatus, CHECK_INTERVAL_MS);
 })();
