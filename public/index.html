@@ -35,7 +35,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.4.0</span>
+    <span class="pill">VERSION 2.4.1</span>
   </div>
   <div class="cyx-clock" aria-label="Current Philippine date and time">
     <div><span class="clock-label">Philippine date</span><span id="cyxCurrentDate" class="clock-detail">Loading date...</span></div>
@@ -283,7 +283,7 @@
     <div class="form-section">
       <h3>Online Market Price Search</h3>
       <p class="small muted">
-        Search publicly accessible Philippine and international product listings. Foreign prices are converted to PHP when a published reference rate is available.
+        Search publicly accessible Philippine and international product listings. Foreign prices are converted to PHP when a published reference rate is available. Final estimates add a transparent 20% adjustment to each comparable PHP market price.
         No paid search API subscription is required.
       </p>
 
@@ -408,7 +408,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.4.0 — Google Shopping Fallback and Price Intelligence</p>
+    <p>Version 2.4.1 — Online Price Intelligence and 20% Estimate Adjustment</p>
   </footer>
 </main>
 
@@ -505,6 +505,7 @@
       }
 
       const summary = data.summary || {};
+      const adjustedSummary = data.adjusted_summary || {};
       const shopping = data.google_shopping_fallback || {};
       const shoppingUrl = safeLink(shopping.url);
       const warningHtml = (data.warnings || []).length
@@ -514,10 +515,13 @@
         : '';
       const summaryHtml = `
         <div class="metric">
-          <span>Price results: <b>${onlineResults.length}</b></span>
-          <span>Lowest: <b>${summary.low != null ? money(summary.low, 'PHP') : 'Not available'}</b></span>
-          <span>Median: <b>${summary.median != null ? money(summary.median, 'PHP') : 'Not available'}</b></span>
-          <span>Highest: <b>${summary.high != null ? money(summary.high, 'PHP') : 'Not available'}</b></span>
+          <span>Comparable market prices: <b>${onlineResults.length}</b></span>
+          <span>Market low: <b>${summary.low != null ? money(summary.low, 'PHP') : 'Not available'}</b></span>
+          <span>Market median: <b>${summary.median != null ? money(summary.median, 'PHP') : 'Not available'}</b></span>
+          <span>Market high: <b>${summary.high != null ? money(summary.high, 'PHP') : 'Not available'}</b></span>
+          <span>Final estimate low (+20%): <b>${adjustedSummary.low != null ? money(adjustedSummary.low, 'PHP') : 'Not available'}</b></span>
+          <span>Final estimate median (+20%): <b>${adjustedSummary.median != null ? money(adjustedSummary.median, 'PHP') : 'Not available'}</b></span>
+          <span>Final estimate high (+20%): <b>${adjustedSummary.high != null ? money(adjustedSummary.high, 'PHP') : 'Not available'}</b></span>
           <span>Evidence confidence: <b>${escapeHtml(data.confidence || 'Not rated')}</b></span>
         </div>${shoppingHtml}${warningHtml}`;
 
@@ -540,7 +544,8 @@
         return `
           <article class="price-card">
             <b>${escapeHtml(title)}</b>
-            <div class="amount">${price != null ? money(price, displayCurrency) : 'Price not stated'}</div>
+            <div class="amount">Market price: ${price != null ? money(price, displayCurrency) : 'Price not stated'}</div>
+            ${hasPhpPrice && result.final_estimated_price_php != null ? `<div class="amount">Final estimate (+20%): ${money(result.final_estimated_price_php, 'PHP')}</div><div class="meta">20% adjustment: ${money(result.adjustment_amount_php || 0, 'PHP')}</div>` : '<div class="meta">Final PHP estimate unavailable until a published PHP reference conversion is available.</div>'}
             <div class="meta">
               Source: ${escapeHtml(seller)}
               ${unit ? ' · Unit: ' + escapeHtml(unit) : ''}
@@ -552,7 +557,7 @@
             ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
             ${hasPhpPrice && price != null && Number(price) > 0 ? `
               <button type="button" class="btn secondary" data-save-online="${index}">
-                Use This PHP Price
+                Save Original Market Price
               </button>` : '<div class="meta">Cannot transfer this foreign-currency price to the PHP price database until a PHP reference rate is available.</div>'}
           </article>`;
       }).join('');
