@@ -282,7 +282,8 @@
     <div class="form-section">
       <h3>Online Market Price Search</h3>
       <p class="small muted">
-        Search free public sources worldwide. Philippine suppliers are prioritized; international listing prices are converted to PHP when a published reference rate is available. No paid search API subscription is required.
+        Search publicly accessible Philippine and international product listings. Foreign prices are converted to PHP when a published reference rate is available.
+        No paid search API subscription is required.
       </p>
 
       <div class="form-group">
@@ -365,7 +366,7 @@
       </div>
 
       <div class="form-group">
-        <label for="purl">Evidence Source URL / Quotation Link</label>
+        <label for="purl">Evidence Source URL</label>
         <input type="url" id="purl" placeholder="https://...">
       </div>
 
@@ -406,7 +407,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.3.1 — International Price Intelligence</p>
+    <p>Version 2.3.2 — Price Search and Currency Display</p>
   </footer>
 </main>
 
@@ -439,13 +440,17 @@
     }
   }
 
-  function peso(value) {
+  function money(value, currency = 'PHP') {
     const number = Number(value);
     if (!Number.isFinite(number)) return 'Price not stated';
-    return '₱' + number.toLocaleString('en-PH', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    });
+    try {
+      return new Intl.NumberFormat('en-PH', {
+        style: 'currency', currency: currency || 'PHP',
+        minimumFractionDigits: 2, maximumFractionDigits: 2
+      }).format(number);
+    } catch {
+      return `${currency || 'PHP'} ${number.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
   }
 
   let onlineResults = [];
@@ -489,7 +494,7 @@
 
       if (!onlineResults.length) {
         output.innerHTML =
-          '<div class="empty">No verifiable price found. Try a shorter product name or a specific brand and model.</div>' +
+          '<div class="empty">No verifiable online prices were found. Try a shorter product name or a specific brand and model.</div>' +
           `<p class="notice">${escapeHtml(data.note || '')}</p>`;
         return;
       }
@@ -498,40 +503,39 @@
       const summaryHtml = `
         <div class="metric">
           <span>Price results: <b>${onlineResults.length}</b></span>
-          <span>Lowest: <b>${summary.low != null ? peso(summary.low) : 'Not available'}</b></span>
-          <span>Median: <b>${summary.median != null ? peso(summary.median) : 'Not available'}</b></span>
-          <span>Highest: <b>${summary.high != null ? peso(summary.high) : 'Not available'}</b></span>
+          <span>Lowest: <b>${summary.low != null ? money(summary.low, 'PHP') : 'Not available'}</b></span>
+          <span>Median: <b>${summary.median != null ? money(summary.median, 'PHP') : 'Not available'}</b></span>
+          <span>Highest: <b>${summary.high != null ? money(summary.high, 'PHP') : 'Not available'}</b></span>
         </div>`;
 
       const cards = onlineResults.map((result, index) => {
         const url = safeLink(result.source_url || result.url);
-        const price = result.php_price ?? result.unit_price ?? result.price;
+        const hasPhpPrice = result.php_price != null || result.original_currency === 'PHP';
+        const price = result.php_price != null ? result.php_price : (result.original_currency === 'PHP' ? result.original_price : result.original_price ?? result.price);
+        const displayCurrency = hasPhpPrice ? 'PHP' : (result.original_currency || result.currency || 'PHP');
         const seller = result.seller || result.source_name || 'Public website';
         const title = result.item_name || result.title || item;
         const observed = result.observed_at || '';
         const evidence = result.evidence_type || 'Public page price evidence';
-        const original = result.original_price != null ? `${Number(result.original_price).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${escapeHtml(result.original_currency || 'PHP')}` : '';
-        const rate = result.exchange_rate ? `1 ${escapeHtml(result.original_currency)} = ₱${Number(result.exchange_rate).toLocaleString('en-PH', { maximumFractionDigits: 6 })} (rate date: ${escapeHtml(result.exchange_rate_date || 'not stated')})` : (result.original_currency === 'PHP' ? 'PHP listing; no conversion needed' : (result.conversion_note || 'PHP conversion unavailable'));
-        const region = result.source_region || 'International / unspecified';
+        const fxNote = result.exchange_rate != null
+          ? ` · FX: 1 ${escapeHtml(result.original_currency)} = ${Number(result.exchange_rate).toLocaleString('en-PH', { maximumFractionDigits: 6 })} PHP (${escapeHtml(result.exchange_rate_date || 'date unavailable')}; ${escapeHtml(result.exchange_rate_source || 'reference rate')})`
+          : (result.original_currency && result.original_currency !== 'PHP' ? ' · PHP conversion unavailable; original currency shown' : '');
 
         return `
           <article class="price-card">
             <b>${escapeHtml(title)}</b>
-            <div class="amount">${price != null ? peso(price) : 'PHP conversion unavailable'}</div>
-            ${original ? `<div class="meta">Original listed price: <b>${original}</b></div>` : ''}
-            <div class="meta">PHP conversion: ${escapeHtml(rate)}</div>
-            <div class="meta">Search priority: ${escapeHtml(region)}</div>
+            <div class="amount">${price != null ? money(price, displayCurrency) : 'Price not stated'}</div>
             <div class="meta">
               Source: ${escapeHtml(seller)}
               ${unit ? ' · Unit: ' + escapeHtml(unit) : ''}
               ${observed ? ' · Observed: ' + escapeHtml(observed) : ''}
             </div>
-            <div class="meta">${escapeHtml(evidence)}</div>
+            <div class="meta">${escapeHtml(evidence)}${fxNote}</div>
             ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
-            ${price != null && Number(price) > 0 ? `
+            ${hasPhpPrice && price != null && Number(price) > 0 ? `
               <button type="button" class="btn secondary" data-save-online="${index}">
-                Use This Price
-              </button>` : ''}
+                Use This PHP Price
+              </button>` : '<div class="meta">Cannot transfer this foreign-currency price to the PHP price database until a PHP reference rate is available.</div>'}
           </article>`;
       }).join('');
 
@@ -546,8 +550,7 @@
           $('pitem').value = result.item_name || result.title || item;
           $('pspec').value = specifications;
           $('punit').value = unit;
-          $('pprice').value = result.php_price ?? result.unit_price ?? result.price ?? '';
-          $('pspec').value = [specifications, result.original_price != null ? `Original listing: ${result.original_price} ${result.original_currency}; FX rate: ${result.exchange_rate || 'unavailable'}; FX date: ${result.exchange_rate_date || 'unavailable'}` : ''].filter(Boolean).join('\n');
+          $('pprice').value = result.php_price ?? (result.original_currency === 'PHP' ? result.original_price : '');
           $('ptype').value = 'Online retail price';
           $('psource').value = result.seller || result.source_name || 'Public website';
           $('purl').value = result.source_url || result.url || '';
@@ -555,7 +558,7 @@
 
           $('pitem').scrollIntoView({ behavior: 'smooth', block: 'center' });
           $('pitem').focus();
-          alert('Price details transferred to the Add Price Reference form. The saved unit price is the PHP equivalent. Original currency and exchange-rate details are included in Specifications/Notes. Review the source URL, then click Save Price Reference.');
+          alert('Price details transferred to the Add Price Reference form. Review the information, then click Save Price Reference.');
         });
       });
 
