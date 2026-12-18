@@ -45,7 +45,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.5.0</span>
+    <span class="pill">VERSION 2.5.1</span>
   </div>
   <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
     <span class="status-dot" aria-hidden="true"></span>
@@ -430,7 +430,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.5.0 — Dual Official PhilGEPS Source Monitoring</p>
+    <p>Version 2.5.1 — Dual Official PhilGEPS Source Monitoring</p>
   </footer>
 </main>
 
@@ -686,14 +686,14 @@
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Status request failed.');
 
-      // Version 2.5.0 returns independent source objects. The top-level
+      // Version 2.5.1 returns independent source objects. The top-level
       // fields remain a fallback for compatibility with an older server.
       const source1 = data.sources && data.sources.source1
         ? data.sources.source1
         : { online: data.online, status: data.status, checked_at: data.checked_at, message: data.message, detail: data.detail, source_url: data.source_url };
       const source2 = data.sources && data.sources.source2
         ? data.sources.source2
-        : { online: false, status: 'offline', checked_at: null, message: 'Second source status is not available. Deploy server.js v2.5.0.' };
+        : { online: false, status: 'offline', checked_at: null, message: 'Second source status is not available. Deploy server.js v2.5.1.' };
 
       renderSource(sources[0], source1);
       renderSource(sources[1], source2);
