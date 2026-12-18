@@ -283,7 +283,7 @@
     <div class="form-section">
       <h3>Online Market Price Search</h3>
       <p class="small muted">
-        Search publicly accessible Philippine and international product listings. Foreign prices are converted to PHP when a published reference rate is available. Final estimates add a transparent 20% adjustment to each comparable PHP market price.
+        Search publicly accessible Philippine and international product listings. Extracted PHP-equivalent prices are automatically saved to your Price Reference Database. Foreign prices are converted when a published reference rate is available. Final estimates add a transparent 20% adjustment; original captured prices are saved unchanged.
         No paid search API subscription is required.
       </p>
 
@@ -408,7 +408,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.4.1 — Online Price Intelligence and 20% Estimate Adjustment</p>
+    <p>Version 2.4.2 — Automatic Price Capture and 20% Estimate Adjustment</p>
   </footer>
 </main>
 
@@ -506,6 +506,8 @@
 
       const summary = data.summary || {};
       const adjustedSummary = data.adjusted_summary || {};
+      const autoSave = data.auto_save || {};
+      const autoSaveHtml = `<div class="notice"><b>Automatic database saving:</b> ${Number(autoSave.saved || 0)} saved · ${Number(autoSave.duplicates || 0)} duplicates skipped · ${Number(autoSave.skipped_unconverted || 0)} foreign prices not saved because PHP conversion was unavailable.${(autoSave.errors || []).length ? `<br><b>Save warnings:</b> ${autoSave.errors.map(escapeHtml).join('; ')}` : ''}</div>`;
       const shopping = data.google_shopping_fallback || {};
       const shoppingUrl = safeLink(shopping.url);
       const warningHtml = (data.warnings || []).length
@@ -523,7 +525,7 @@
           <span>Final estimate median (+20%): <b>${adjustedSummary.median != null ? money(adjustedSummary.median, 'PHP') : 'Not available'}</b></span>
           <span>Final estimate high (+20%): <b>${adjustedSummary.high != null ? money(adjustedSummary.high, 'PHP') : 'Not available'}</b></span>
           <span>Evidence confidence: <b>${escapeHtml(data.confidence || 'Not rated')}</b></span>
-        </div>${shoppingHtml}${warningHtml}`;
+        </div>${autoSaveHtml}${shoppingHtml}${warningHtml}`;
 
       const cards = onlineResults.map((result, index) => {
         const url = safeLink(result.source_url || result.url);
@@ -555,35 +557,14 @@
             <div class="meta">${escapeHtml(evidence)}${fxNote}</div>
             <div class="meta">Status: ${escapeHtml(status)} · Region: ${escapeHtml(result.source_region || 'Not stated')}</div>
             ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
-            ${hasPhpPrice && price != null && Number(price) > 0 ? `
-              <button type="button" class="btn secondary" data-save-online="${index}">
-                Save Original Market Price
-              </button>` : '<div class="meta">Cannot transfer this foreign-currency price to the PHP price database until a PHP reference rate is available.</div>'}
+            ${hasPhpPrice && price != null && Number(price) > 0 ? '<div class="meta"><b>Automatically processed for Price Reference Database.</b> Original market price retained; 20% adjustment is estimate-only.</div>' : '<div class="meta">Not saved: PHP conversion unavailable. Original foreign price remains visible above.</div>'}
           </article>`;
       }).join('');
 
       output.innerHTML = summaryHtml + cards +
         `<p class="notice">${escapeHtml(data.note || 'Online prices are indicative and must be confirmed with the seller.')}</p>`;
 
-      output.querySelectorAll('[data-save-online]').forEach(button => {
-        button.addEventListener('click', () => {
-          const result = onlineResults[Number(button.dataset.saveOnline)];
-          if (!result) return;
 
-          $('pitem').value = result.item_name || result.title || item;
-          $('pspec').value = specifications;
-          $('punit').value = unit;
-          $('pprice').value = result.php_price ?? (result.original_currency === 'PHP' ? result.original_price : '');
-          $('ptype').value = 'Online retail price';
-          $('psource').value = result.seller || result.source_name || 'Public website';
-          $('purl').value = result.source_url || result.url || '';
-          $('pdate').value = new Date().toISOString().slice(0, 10);
-
-          $('pitem').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          $('pitem').focus();
-          alert('Price details transferred to the Add Price Reference form. Review the information, then click Save Price Reference.');
-        });
-      });
 
     } catch (error) {
       output.innerHTML = `<p class="notice">${escapeHtml(error.message)}</p>`;
