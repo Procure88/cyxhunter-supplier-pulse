@@ -46,7 +46,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.1', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.2', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -525,7 +525,42 @@ app.post('/api/price-search',async(req,res)=>{
   const adjusted=converted.map(value=>Number((value*1.20).toFixed(2))).sort((a,b)=>a-b);
   const adjustedMedian=adjusted.length?(adjusted.length%2?adjusted[(adjusted.length-1)/2]:(adjusted[adjusted.length/2-1]+adjusted[adjusted.length/2])/2):null;
   const resultsWithEstimate=results.map(result=>({...result,adjustment_rate:0.20,adjustment_amount_php:Number.isFinite(result.php_price)?Number((result.php_price*0.20).toFixed(2)):null,final_estimated_price_php:Number.isFinite(result.php_price)?Number((result.php_price*1.20).toFixed(2)):null}));
-  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. The 20% adjustment is applied only to the final estimate, never to the original captured price saved as a price reference. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates. Results are not automatically saved.'});
+
+  // Version 2.4.2: automatically save every extracted listing with a PHP-equivalent
+  // price. Keep the captured amount (not the 20% estimate) in price_references.
+  // Foreign-currency and verification provenance are retained in the notes field.
+  const autoSave={enabled:true,attempted:0,saved:0,duplicates:0,skipped_unconverted:0,errors:[]};
+  if(supabase){
+    for(const result of resultsWithEstimate){
+      if(!(Number.isFinite(result.php_price)&&result.php_price>0)){autoSave.skipped_unconverted++;continue;}
+      autoSave.attempted++;
+      const itemName=clean(result.item_name||item).slice(0,180);
+      const sourceUrl=priceSafeUrl(result.source_url)||null;
+      const unitPrice=Number(result.php_price.toFixed(2));
+      try{
+        let existingQuery=supabase.from('price_references').select('id').eq('item_name',itemName).eq('unit_price',unitPrice).limit(1);
+        if(sourceUrl)existingQuery=existingQuery.eq('source_url',sourceUrl);
+        else existingQuery=existingQuery.is('source_url',null);
+        const {data:existing,error:lookupError}=await existingQuery;
+        if(lookupError)throw lookupError;
+        if(existing&&existing.length){autoSave.duplicates++;continue;}
+        const provenance=[
+          'Automatically captured by Cyxhunter Supplier Pulse v2.4.2.',
+          'Original displayed price: '+result.original_price+' '+result.original_currency+'.',
+          result.exchange_rate!=null?'PHP conversion: '+result.exchange_rate+' ('+result.exchange_rate_source+', '+(result.exchange_rate_date||'date unavailable')+').':'',
+          'Evidence: '+(result.evidence_type||'Public product listing')+'.',
+          'Verification: '+(result.verification_status||'Unverified listing — review source before use')+'.',
+          'Source region: '+(result.source_region||'Not stated')+'.',
+          '20% adjustment is estimate-only and is not included in the saved unit price.'
+        ].filter(Boolean).join(' ');
+        const row={item_name:itemName,specifications:specifications||null,unit:unit||null,unit_price:unitPrice,price_type:'Online retail price',source_name:clean(result.seller||result.source_name||'Public website').slice(0,180),source_url:sourceUrl,observed_at:new Date(result.observed_at||Date.now()).toISOString().slice(0,10),notes:provenance};
+        const {error:insertError}=await supabase.from('price_references').insert(row);
+        if(insertError)throw insertError;
+        autoSave.saved++;
+      }catch(e){autoSave.errors.push(String(e.message||e).slice(0,240));}
+    }
+  }else{autoSave.errors.push('Database is not configured; extracted prices were not saved.');}
+  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Every extracted PHP-equivalent listing is automatically saved as an unverified online retail price; repeated identical source/item/price records are skipped. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
 });
 
 const port=process.env.PORT||3000;
