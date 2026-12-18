@@ -23,6 +23,16 @@
     .cyx-clock .clock-time { font-size:1.35rem; font-weight:700; font-variant-numeric:tabular-nums; }
     .cyx-clock .clock-detail { font-size:.88rem; opacity:.9; }
     .cyx-clock .clock-label { display:block; font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; opacity:.75; }
+    .philgeps-source-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:14px auto 0; max-width:620px; padding:11px 14px; border:1px solid #d8dee8; border-radius:10px; background:#fff; color:#24364b; font-size:.9rem; }
+    .philgeps-source-status .status-dot { width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:#9ca3af; }
+    .philgeps-source-status.online { border-color:#9bd4b0; background:#f0fbf4; }
+    .philgeps-source-status.online .status-dot { background:#168344; }
+    .philgeps-source-status.offline { border-color:#e7bd76; background:#fff8eb; }
+    .philgeps-source-status.offline .status-dot { background:#c27a12; }
+    .philgeps-source-status.checking .status-dot { background:#64748b; animation:cyx-pulse 1s infinite alternate; }
+    @keyframes cyx-pulse { to { opacity:.35; } }
+    .philgeps-source-status .status-label { font-weight:700; }
+    .philgeps-source-status .status-detail { color:#526174; font-size:.82rem; }
   </style>
 
 </head>
@@ -35,7 +45,13 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.4.1</span>
+    <span class="pill">VERSION 2.4.3</span>
+  </div>
+  <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
+    <span class="status-dot" aria-hidden="true"></span>
+    <span class="status-label">PHILGEPS SOURCE: CHECKING</span>
+    <span id="philgepsSourceMessage" class="status-detail">Checking official source availability...</span>
+    <span id="philgepsSourceChecked" class="status-detail"></span>
   </div>
   <div class="cyx-clock" aria-label="Current Philippine date and time">
     <div><span class="clock-label">Philippine date</span><span id="cyxCurrentDate" class="clock-detail">Loading date...</span></div>
@@ -408,7 +424,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.4.2 — Automatic Price Capture and 20% Estimate Adjustment</p>
+    <p>Version 2.4.3 — Automatic Price Capture and 20% Estimate Adjustment</p>
   </footer>
 </main>
 
@@ -599,5 +615,52 @@
   setInterval(updatePhilippineClock, 1000);
 })();
 </script>
+
+<!-- PHILGEPS SOURCE AVAILABILITY MONITOR: initial check + 20-minute refresh -->
+<script>
+(() => {
+  const box = document.getElementById('philgepsSourceStatus');
+  const message = document.getElementById('philgepsSourceMessage');
+  const checked = document.getElementById('philgepsSourceChecked');
+  if (!box || !message || !checked) return;
+  const CHECK_INTERVAL_MS = 20 * 60 * 1000;
+  let checking = false;
+  function formatChecked(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : 'Last checked: ' + new Intl.DateTimeFormat('en-PH', { timeZone:'Asia/Manila', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:true }).format(date) + ' PHT';
+  }
+  async function refreshPhilGEPSStatus() {
+    if (checking) return;
+    checking = true;
+    box.className = 'philgeps-source-status checking';
+    box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: CHECKING';
+    message.textContent = 'Checking official source availability...';
+    try {
+      const response = await fetch('/api/philgeps/status', { cache:'no-store' });
+      const data = await response.json();
+      if (data.online === true && data.status === 'online') {
+        box.className = 'philgeps-source-status online';
+        box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: ONLINE';
+        message.textContent = data.message || 'PhilGEPS source is available.';
+      } else {
+        box.className = 'philgeps-source-status offline';
+        box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: OFFLINE';
+        message.textContent = 'Source data is offline. Check later.';
+        if (data.detail) box.title = data.detail;
+      }
+      checked.textContent = formatChecked(data.checked_at);
+    } catch (error) {
+      box.className = 'philgeps-source-status offline';
+      box.querySelector('.status-label').textContent = 'PHILGEPS SOURCE: OFFLINE';
+      message.textContent = 'Source data is offline. Check later.';
+      checked.textContent = 'Status check unavailable';
+    } finally { checking = false; }
+  }
+  refreshPhilGEPSStatus();
+  window.setInterval(refreshPhilGEPSStatus, CHECK_INTERVAL_MS);
+})();
+</script>
+
 </body>
 </html>
