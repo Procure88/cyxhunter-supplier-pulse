@@ -8,6 +8,23 @@
   <meta name="description" content="Cyxhunter Supplier Pulse - Philippine government supplier discovery, procurement history and price intelligence.">
   <title>Cyxhunter Supplier Pulse</title>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    .search-spinner {
+      display: inline-block; width: 15px; height: 15px; margin-right: 9px;
+      border: 2px solid currentColor; border-right-color: transparent;
+      border-radius: 50%; vertical-align: -3px; animation: cyx-spin .7s linear infinite;
+    }
+    @keyframes cyx-spin { to { transform: rotate(360deg); } }
+    .search-status { margin: 10px 0 14px; color: #315579; font-size: .92rem; }
+    button.searching { opacity: .85; cursor: wait; }
+    button:disabled { cursor: wait; }
+    @media (prefers-reduced-motion: reduce) { .search-spinner { animation-duration: 1.8s; } }
+    .cyx-clock { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; margin:18px auto 0; padding:12px 16px; max-width:620px; border:1px solid rgba(255,255,255,.25); border-radius:12px; background:rgba(255,255,255,.09); color:inherit; }
+    .cyx-clock .clock-time { font-size:1.35rem; font-weight:700; font-variant-numeric:tabular-nums; }
+    .cyx-clock .clock-detail { font-size:.88rem; opacity:.9; }
+    .cyx-clock .clock-label { display:block; font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; opacity:.75; }
+  </style>
+
 </head>
 <body>
 <header>
@@ -18,6 +35,11 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
+  </div>
+  <div class="cyx-clock" aria-label="Current Philippine date and time">
+    <div><span class="clock-label">Philippine date</span><span id="cyxCurrentDate" class="clock-detail">Loading date...</span></div>
+    <div><span class="clock-label">Current time</span><span id="cyxCurrentTime" class="clock-time">--:--:--</span></div>
+    <div><span class="clock-label">Time zone</span><span id="cyxTimeZone" class="clock-detail">Philippine Time (PHT) · UTC+08:00</span></div>
   </div>
 </header>
 
@@ -389,6 +411,66 @@
   </footer>
 </main>
 
+
+<!-- SEARCH PROGRESS INDICATORS: tracks live search requests without changing backend logic -->
+<script>
+(() => {
+  const searches = [
+    { match: '/api/search-awards', buttonId: 'search', statusId: 'awardSearchStatus', busy: 'Searching Government Awards...', ready: 'Search Government Awards', message: 'Searching PhilGEPS award notices. Please wait...' },
+    { match: '/api/price-search', buttonId: 'searchOnlinePrices', statusId: 'onlineSearchStatus', busy: 'Searching Online Prices...', ready: 'Search Online Prices', message: 'Searching publicly accessible product listings. Please wait...' }
+  ];
+
+  function setBusy(config, busy) {
+    const button = document.getElementById(config.buttonId);
+    const status = document.getElementById(config.statusId);
+    if (!button) return;
+    if (busy) {
+      button.disabled = true;
+      button.classList.add('searching');
+      button.innerHTML = '<span class="search-spinner" aria-hidden="true"></span>' + config.busy;
+      if (status) { status.hidden = false; status.textContent = config.message; status.setAttribute('role', 'status'); }
+      button.setAttribute('aria-busy', 'true');
+    } else {
+      button.disabled = false;
+      button.classList.remove('searching');
+      button.textContent = config.ready;
+      button.removeAttribute('aria-busy');
+      if (status) status.hidden = true;
+    }
+  }
+
+  // Insert accessible status lines beside the corresponding result areas.
+  const awardResults = document.getElementById('results');
+  if (awardResults && !document.getElementById('awardSearchStatus')) {
+    const status = document.createElement('p');
+    status.id = 'awardSearchStatus'; status.className = 'search-status'; status.hidden = true;
+    awardResults.parentNode.insertBefore(status, awardResults);
+  }
+  const priceResults = document.getElementById('onlinePriceResults');
+  if (priceResults && !document.getElementById('onlineSearchStatus')) {
+    const status = document.createElement('p');
+    status.id = 'onlineSearchStatus'; status.className = 'search-status'; status.hidden = true;
+    priceResults.parentNode.insertBefore(status, priceResults);
+  }
+
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const requestUrl = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+    const config = searches.find(item => requestUrl.includes(item.match));
+    if (!config) return originalFetch(...args);
+    setBusy(config, true);
+    try {
+      const response = await originalFetch(...args);
+      // Wait for the response body to be available before clearing the indicator.
+      await response.clone().text().catch(() => {});
+      return response;
+    } finally {
+      setBusy(config, false);
+    }
+  };
+})();
+</script>
+
 <script src="/app.js" defer></script>
 
 <!-- ONLINE PRICE SEARCH -->
@@ -535,6 +617,30 @@
       button.textContent = 'Search Online Prices';
     }
   });
+})();
+</script>
+<!-- LIVE PHILIPPINE DATE AND TIME -->
+<script>
+(() => {
+  const zone = 'Asia/Manila';
+  const dateEl = document.getElementById('cyxCurrentDate');
+  const timeEl = document.getElementById('cyxCurrentTime');
+  const zoneEl = document.getElementById('cyxTimeZone');
+  if (!dateEl || !timeEl || !zoneEl) return;
+  const dateFormatter = new Intl.DateTimeFormat('en-PH', {
+    timeZone: zone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+  });
+  const timeFormatter = new Intl.DateTimeFormat('en-PH', {
+    timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+  });
+  function updatePhilippineClock() {
+    const now = new Date();
+    dateEl.textContent = dateFormatter.format(now);
+    timeEl.textContent = timeFormatter.format(now);
+    zoneEl.textContent = 'Philippine Time (PHT) · UTC+08:00 · Asia/Manila';
+  }
+  updatePhilippineClock();
+  setInterval(updatePhilippineClock, 1000);
 })();
 </script>
 </body>
