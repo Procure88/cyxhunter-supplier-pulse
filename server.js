@@ -46,7 +46,63 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.2', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.3', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+
+// Cached PhilGEPS source monitor. A fresh check is performed at most once per
+// 20 minutes across all visitors; browser clients refresh this endpoint every 20 minutes.
+const PHILGEPS_STATUS_TTL_MS = 20 * 60 * 1000;
+let philgepsStatusCache = null;
+let philgepsStatusCheckedAt = 0;
+let philgepsStatusCheckInFlight = null;
+
+async function checkPhilGEPSSource() {
+  if (philgepsStatusCheckInFlight) return philgepsStatusCheckInFlight;
+  philgepsStatusCheckInFlight = (async () => {
+    const url = 'https://philgeps.gov.ph/Indexes/getAwardNotices';
+    let lastReason = 'PhilGEPS did not return a usable response.';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(url, {
+          method: 'GET', redirect: 'follow', signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.4.3)',
+            'Accept': 'text/html,application/xhtml+xml'
+          }
+        });
+        const html = await response.text();
+        const looksLikePhilGEPS = /philgeps|award notice/i.test(html) && /<html|<!doctype/i.test(html);
+        const hasExpectedForm = /searchAwardNoticeNo|searchLineItem|csrfToken|_csrfToken/i.test(html);
+        if (response.ok && looksLikePhilGEPS && hasExpectedForm) {
+          return { status: 'online', online: true, message: 'PhilGEPS source is available.', checked_at: new Date().toISOString(), http_status: response.status, source_url: url };
+        }
+        lastReason = !response.ok ? `PhilGEPS returned HTTP ${response.status}.` : 'PhilGEPS returned a page that could not be verified.';
+        if (![502,503,504].includes(response.status)) break;
+      } catch (error) {
+        lastReason = error.name === 'AbortError' ? 'PhilGEPS source check timed out.' : `PhilGEPS source could not be reached: ${error.message}`;
+      } finally { clearTimeout(timeout); }
+      if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+    }
+    return { status: 'offline', online: false, message: 'Source data is offline. Check later.', detail: lastReason, checked_at: new Date().toISOString(), source_url: url };
+  })();
+  try { return await philgepsStatusCheckInFlight; }
+  finally { philgepsStatusCheckInFlight = null; }
+}
+
+app.get('/api/philgeps/status', async (_req, res) => {
+  try {
+    const now = Date.now();
+    if (!philgepsStatusCache || now - philgepsStatusCheckedAt >= PHILGEPS_STATUS_TTL_MS) {
+      philgepsStatusCache = await checkPhilGEPSSource();
+      philgepsStatusCheckedAt = Date.now();
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ ...philgepsStatusCache, next_check_after_seconds: Math.max(0, Math.ceil((PHILGEPS_STATUS_TTL_MS - (Date.now() - philgepsStatusCheckedAt)) / 1000)) });
+  } catch (error) {
+    res.status(200).json({ status: 'offline', online: false, message: 'Source data is offline. Check later.', detail: error.message, checked_at: new Date().toISOString() });
+  }
+});
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -91,7 +147,7 @@ app.post('/api/search-awards', async (req,res) => {
       pagination:'The portal displays paginated results. This version retrieves the first filtered result page; further-page retrieval will be added after the portal pagination behavior is verified.',
       note:'Only records returned by the public portal are shown. Missing results do not prove that a supplier has no government project history. Contract amounts are total award values, not unit prices.'});
   } catch(e) {
-    res.status(502).json({error:'PhilGEPS search failed: '+e.message, fallbackUrl:'https://philgeps.gov.ph/Indexes/getAwardNotices'});
+    res.status(502).json({error:'PhilGEPS search failed: '+e.message, sourceStatus:'offline', sourceMessage:'Source data is offline. Check later.', fallbackUrl:'https://philgeps.gov.ph/Indexes/getAwardNotices'});
   }
 });
 
@@ -545,7 +601,7 @@ app.post('/api/price-search',async(req,res)=>{
         if(lookupError)throw lookupError;
         if(existing&&existing.length){autoSave.duplicates++;continue;}
         const provenance=[
-          'Automatically captured by Cyxhunter Supplier Pulse v2.4.2.',
+          'Automatically captured by Cyxhunter Supplier Pulse v2.4.3.',
           'Original displayed price: '+result.original_price+' '+result.original_currency+'.',
           result.exchange_rate!=null?'PHP conversion: '+result.exchange_rate+' ('+result.exchange_rate_source+', '+(result.exchange_rate_date||'date unavailable')+').':'',
           'Evidence: '+(result.evidence_type||'Public product listing')+'.',
