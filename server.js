@@ -4,6 +4,7 @@ const pdf = require('pdf-parse');
 const mammoth = require('mammoth');
 const XLSX = require('xlsx');
 const Tesseract = require('tesseract.js');
+const cheerio = require('cheerio');
 const { createClient } = require('@supabase/supabase-js');
 const { searchAwardNotices, getAwardDetail } = require('./philgeps');
 
@@ -46,7 +47,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.5.0', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.5.1', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
 
 // Dual-source monitoring. Each official source has an independent cache,
 // timestamp and in-flight check. A source failure never blocks the other source.
@@ -67,7 +68,7 @@ async function fetchOfficialHtml(url, label) {
       const response = await fetch(url, {
         method: 'GET', redirect: 'follow', signal: controller.signal,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.0)',
+          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.1)',
           'Accept': 'text/html,application/xhtml+xml'
         }
       });
@@ -213,6 +214,96 @@ function psParseListing(html, pageUrl = SOURCE2_URL) {
   }
   return records;
 }
+function psLabelValue($, labels) {
+  const wanted = labels.map(psNormalize);
+  let found = '';
+  $('tr').each((_, row) => {
+    if (found) return;
+    const cells = $(row).children('th,td').toArray();
+    for (let i = 0; i < cells.length - 1; i++) {
+      if (wanted.includes(psNormalize($(cells[i]).text()))) {
+        const value = psStripHtml($(cells[i + 1]).html() || $(cells[i + 1]).text());
+        if (value && !wanted.includes(psNormalize(value))) found = value;
+        return;
+      }
+    }
+  });
+  if (found) return found;
+  $('label,strong,b,th,td,span,div,p').each((_, element) => {
+    if (found) return;
+    const node = $(element);
+    const own = psStripHtml(node.clone().children().remove().end().text()).replace(/:$/, '');
+    if (!wanted.includes(psNormalize(own))) return;
+    const candidates = [node.next(), node.parent().next(), node.parent().children().eq(node.index() + 1)];
+    for (const candidate of candidates) {
+      const value = psStripHtml(candidate.text());
+      if (value && !wanted.includes(psNormalize(value))) { found = value; return; }
+    }
+  });
+  return found;
+}
+function psAmount(value) {
+  const match = String(value || '').replace(/,/g, '').match(/(?:PHP|Php|₱)?\s*([0-9]+(?:\.[0-9]{1,2})?)/i);
+  return match ? Number(match[1]) : null;
+}
+function psDate(value) {
+  const v = String(value || '').trim();
+  let m = v.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
+  if (m) {
+    const months = {jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};
+    return months[m[2].toLowerCase()] ? `${m[3]}-${months[m[2].toLowerCase()]}-${m[1].padStart(2,'0')}` : v;
+  }
+  m = v.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : (v || null);
+}
+function psParseAwardDetail(html, base) {
+  const $ = cheerio.load(html);
+  const body = psStripHtml($('body').text());
+  const get = (...labels) => psLabelValue($, labels);
+  const awardNo = body.match(/Award Notice Number\s*:?\s*(\d+)/i)?.[1] || base.award_number || '';
+  const lineItems = [];
+  $('table tr').each((_, row) => {
+    const c = $(row).find('th,td').toArray().map(el => psStripHtml($(el).text()));
+    if (c.length >= 6 && /^\d+$/.test(c[0]) && /^\d{6,}$/.test(c[1])) lineItems.push({item_no:c[0],unspsc_code:c[1],lot_name:c[2]||'',lot_description:c[3]||'',quantity:c[4]||'',unit_of_measure:c[5]||''});
+  });
+  const amountRaw = get('Contract Amount','Award Amount') || body.match(/Contract Amount\s*:\s*((?:PHP|Php|₱)\s*[\d,]+(?:\.\d{1,2})?)/i)?.[1] || '';
+  const budgetRaw = get('Approved Budget for the Contract','Approved Budget','ABC') || body.match(/Approved Budget for the Contract\s*:\s*((?:PHP|Php|₱)\s*[\d,]+(?:\.\d{1,2})?)/i)?.[1] || '';
+  const awardee = get('Awardee','Awardee Name');
+  const detail = {
+    ...base,
+    award_number: awardNo || null,
+    philgeps_award_id: awardNo ? `PSDBM:${awardNo}` : base.philgeps_award_id,
+    notice_reference_number: get('Notice Reference Number') || null,
+    control_number: get('Control Number') || null,
+    project_title: get('Award Title','Project Title') || base.project_title,
+    procuring_entity: get('Procuring Entity','Procuring Agency') || base.procuring_entity,
+    awardee_name: awardee || '',
+    supplier_address: get('Address','Awardee Address') || '',
+    supplier_contact_person: get('Awardee Contact Person') || '',
+    corporate_title: get('Corporate Title') || '',
+    contract_amount: psAmount(amountRaw),
+    approved_budget: psAmount(budgetRaw),
+    currency: 'PHP',
+    award_date: psDate(get('Award Date') || body.match(/Award Date\s*:\s*(\d{1,2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{2}-\d{2})/i)?.[1]),
+    published_date: psDate(get('Published Date')),
+    date_last_updated: psDate(get('Date Last Updated')),
+    procurement_mode: get('Mode of Procurement','Mode Of Procurement') || '',
+    classification: get('Classification') || '',
+    business_category: get('Business Category') || '',
+    applicable_procurement_rules: get('Applicable Procurement Rules') || '',
+    source_of_fund: get('Source of Fund') || '',
+    delivery_location: get('Delivery/Project Location') || '',
+    period_of_contract: get('Period of Contract') || '',
+    brand: get('Brand Name') || '',
+    model: get('Model') || '',
+    line_items: lineItems,
+    source_name: 'PS-PhilGEPS Notice of Award',
+    source_checked_at: new Date().toISOString(),
+    detail_extracted: true,
+    extraction_note: 'Fields extracted from the official PS-PhilGEPS award notice detail page. Blank fields were not present or could not be reliably identified.'
+  };
+  return detail;
+}
 async function searchPSPhilGEPS(query, awardee, maxPages = 3) {
   const all = [];
   const seenPages = new Set();
@@ -223,17 +314,30 @@ async function searchPSPhilGEPS(query, awardee, maxPages = 3) {
     const { html } = await fetchOfficialHtml(pageUrl, 'PS-PhilGEPS');
     const records = psParseListing(html, pageUrl);
     all.push(...records);
-    // The Joomla page uses a numbered pagination control. Stop if this page
-    // contains no records or the source no longer exposes a next-page marker.
     if (!records.length || !new RegExp(`(?:start=|/)(?:${(page + 2) * 20})(?:["'&?]|$)`, 'i').test(html)) break;
   }
   const q = psNormalize(query), a = psNormalize(awardee);
-  return all.filter(r => {
+  const listingMatches = all.filter(r => {
     const hay = psNormalize(r.project_title + ' ' + r.procuring_entity);
-    const queryMatch = !q || q.split(' ').filter(Boolean).some(token => hay.includes(token));
-    const awardeeMatch = !a || psNormalize(r.awardee_name).includes(a);
-    return queryMatch && awardeeMatch;
+    const queryTokens = q.split(' ').filter(Boolean);
+    return !q || queryTokens.every(token => hay.includes(token));
   });
+  // Open a limited number of official detail pages so supplier and award fields
+  // are taken from the notice itself, not guessed from the listing title.
+  const detailed = [];
+  for (let i = 0; i < Math.min(listingMatches.length, 30); i += 5) {
+    const batch = listingMatches.slice(i, i + 5);
+    const results = await Promise.all(batch.map(async record => {
+      try {
+        const { html } = await fetchOfficialHtml(record.source_url, 'PS-PhilGEPS award detail');
+        return psParseAwardDetail(html, record);
+      } catch (error) {
+        return {...record, detail_error:error.message, detail_extracted:false};
+      }
+    }));
+    detailed.push(...results);
+  }
+  return a ? detailed.filter(r => psNormalize(r.awardee_name).includes(a)) : detailed;
 }
 function dedupeAwardRecords(records) {
   const map = new Map();
