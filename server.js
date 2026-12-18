@@ -1,4 +1,3 @@
-
 const express = require('express');
 const multer = require('multer');
 const pdf = require('pdf-parse');
@@ -9,27 +8,17 @@ const { createClient } = require('@supabase/supabase-js');
 const { searchAwardNotices, getAwardDetail } = require('./philgeps');
 
 const app = express();
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 }
-});
-
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static('public'));
 
-const supabase = process.env.SUPABASE_URL &&
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-  ? createClient(
-      process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
-    )
+const supabase = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   : null;
 
 function dbRequired(res) {
   if (!supabase) {
-    res.status(503).json({
-      error: 'Database is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.'
-    });
+    res.status(503).json({ error: 'Database is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.' });
     return false;
   }
   return true;
@@ -40,35 +29,22 @@ function clean(v) {
 }
 
 function makeSearchTerms(text) {
-  const lines = String(text || '')
-    .split(/\n|;|,/)
-    .map(x => x.trim())
-    .filter(Boolean);
-
+  const lines = String(text || '').split(/\n|;|,/).map(x => x.trim()).filter(Boolean);
   const stop = new Set([
-    'the','and','with','for','unit','units','supply',
-    'delivery','item','specification','specifications',
-    'brand','model','qty','quantity'
+    'the', 'and', 'with', 'for', 'unit', 'units', 'supply', 'delivery',
+    'item', 'specification', 'specifications', 'brand', 'model', 'qty', 'quantity'
   ]);
-
-  const tokens = String(text || '')
-    .toLowerCase()
-    .match(/[a-z0-9][a-z0-9./-]{2,}/g) || [];
-
-  const useful = [...new Set(tokens.filter(t => !stop.has(t)))]
-    .slice(0, 8);
+  const tokens = String(text || '').toLowerCase().match(/[a-z0-9][a-z0-9./-]{2,}/g) || [];
+  const useful = [...new Set(tokens.filter(t => !stop.has(t)))].slice(0, 8);
 
   return {
-    suggestedName: lines[0]?.slice(0,120) ||
-      useful.slice(0,3).join(' '),
+    suggestedName: lines[0]?.slice(0, 120) || useful.slice(0, 3).join(' '),
     keywords: useful
   };
 }
 
 function awardShape(a) {
-  const awardee =
-    a.awardee_name ||
-    a.awardee ||
+  const awardee = a.awardee_name || a.awardee ||
     a.suppliers?.map(s => s.name).filter(Boolean).join(', ') ||
     a.supplier?.name || '';
 
@@ -81,10 +57,7 @@ function awardShape(a) {
     procuring_entity: a.procuring_entity || a.procuringEntity || '',
     awardee_name: awardee,
     contract_amount: Number(
-      a.contract_amount ||
-      a.contractAmount ||
-      a.value?.amount ||
-      a.amount || 0
+      a.contract_amount || a.contractAmount || a.value?.amount || a.amount || 0
     ) || null,
     currency: a.currency || 'PHP',
     award_date: a.award_date || a.awardedAt || a.date || null,
@@ -97,19 +70,24 @@ function awardShape(a) {
   };
 }
 
+// --------------------------------------------------
 // HEALTH CHECK
+// --------------------------------------------------
+
 app.get('/api/health', (_, res) => {
   res.json({
     ok: true,
     app: 'Cyxhunter Supplier Pulse',
-    version: '2.1.0',
+    version: '2.3.0',
     database: !!supabase,
-    philgepsSource: 'PS-PhilGEPS official award notices',
-    onlinePriceSearch: true
+    philgepsSource: 'PS-PhilGEPS official award notices'
   });
 });
 
-// FILE EXTRACTION
+// --------------------------------------------------
+// DOCUMENT EXTRACTION
+// --------------------------------------------------
+
 app.post('/api/extract', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
@@ -122,19 +100,12 @@ app.post('/api/extract', upload.single('file'), async (req, res) => {
     if (name.endsWith('.pdf')) {
       text = (await pdf(req.file.buffer)).text;
     } else if (name.endsWith('.docx')) {
-      text = (await mammoth.extractRawText({
-        buffer: req.file.buffer
-      })).value;
+      text = (await mammoth.extractRawText({ buffer: req.file.buffer })).value;
     } else if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
       const wb = XLSX.read(req.file.buffer, { type: 'buffer' });
-      text = wb.SheetNames
-        .map(s => XLSX.utils.sheet_to_csv(wb.Sheets[s]))
-        .join('\n');
+      text = wb.SheetNames.map(s => XLSX.utils.sheet_to_csv(wb.Sheets[s])).join('\n');
     } else if (/\.(png|jpg|jpeg|webp|tif|tiff)$/.test(name)) {
-      const result = await Tesseract.recognize(
-        req.file.buffer,
-        'eng'
-      );
+      const result = await Tesseract.recognize(req.file.buffer, 'eng');
       text = result.data.text;
     } else if (name.endsWith('.txt') || name.endsWith('.csv')) {
       text = req.file.buffer.toString('utf8');
@@ -145,28 +116,23 @@ app.post('/api/extract', upload.single('file'), async (req, res) => {
     }
 
     const parsed = makeSearchTerms(text);
-    res.json({
-      text: text.slice(0,30000),
-      ...parsed
-    });
+    res.json({ text: text.slice(0, 30000), ...parsed });
   } catch (e) {
-    res.status(500).json({
-      error: 'Could not read the file: ' + e.message
-    });
+    res.status(500).json({ error: 'Could not read the file: ' + e.message });
   }
 });
 
+// --------------------------------------------------
 // PHILGEPS AWARD SEARCH
+// --------------------------------------------------
+
 app.post('/api/search-awards', async (req, res) => {
   const q = clean(req.body.query);
   const awardee = clean(req.body.awardee);
 
-  if (
-    !q &&
-    !awardee &&
-    !clean(req.body.awardNoticeNumber) &&
-    !clean(req.body.referenceNumber)
-  ) {
+  if (!q && !awardee &&
+      !clean(req.body.awardNoticeNumber) &&
+      !clean(req.body.referenceNumber)) {
     return res.status(400).json({
       error: 'Enter an item, supplier, award number, or reference number.'
     });
@@ -182,30 +148,18 @@ app.post('/api/search-awards', async (req, res) => {
       dateTo: clean(req.body.dateTo)
     });
 
-    const maxDetails = Math.min(
-      Math.max(Number(req.body.detailLimit) || 20, 0),
-      30
-    );
-
+    const maxDetails = Math.min(Math.max(Number(req.body.detailLimit) || 20, 0), 30);
     const selected = result.records.slice(0, maxDetails);
 
-    const detailed = await Promise.all(
-      selected.map(async a => {
-        try {
-          return await getAwardDetail(
-            a.award_number,
-            a.source_url
-          );
-        } catch (e) {
-          return { ...a, detail_error: e.message };
-        }
-      })
-    );
+    const detailed = await Promise.all(selected.map(async a => {
+      try {
+        return await getAwardDetail(a.award_number, a.source_url);
+      } catch (e) {
+        return { ...a, detail_error: e.message };
+      }
+    }));
 
-    const awards = [
-      ...detailed,
-      ...result.records.slice(maxDetails)
-    ];
+    const awards = [...detailed, ...result.records.slice(maxDetails)];
 
     res.json({
       query: q || awardee,
@@ -224,12 +178,9 @@ app.post('/api/search-awards', async (req, res) => {
   }
 });
 
-// INDIVIDUAL AWARD DETAIL
 app.get('/api/award-detail/:awardNumber', async (req, res) => {
   if (!/^\d+$/.test(req.params.awardNumber)) {
-    return res.status(400).json({
-      error: 'Invalid award notice number.'
-    });
+    return res.status(400).json({ error: 'Invalid award notice number.' });
   }
 
   try {
@@ -241,7 +192,10 @@ app.get('/api/award-detail/:awardNumber', async (req, res) => {
   }
 });
 
+// --------------------------------------------------
 // SAVE PHILGEPS AWARDS
+// --------------------------------------------------
+
 app.post('/api/save-awards', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -264,6 +218,7 @@ app.post('/api/save-awards', async (req, res) => {
     return res.status(500).json({ error: error.message });
   }
 
+  // Link already-known suppliers to their award records without creating duplicates.
   let linked = 0;
 
   for (const award of rows) {
@@ -284,39 +239,31 @@ app.post('/api/save-awards', async (req, res) => {
     }
   }
 
-  res.json({
-    saved: data?.length || rows.length,
-    linked
-  });
+  res.json({ saved: data?.length || rows.length, linked });
 });
 
+// --------------------------------------------------
 // DASHBOARD
+// --------------------------------------------------
+
 app.get('/api/dashboard', async (_req, res) => {
   if (!dbRequired(res)) return;
 
   const [suppliers, awards, prices] = await Promise.all([
-    supabase.from('suppliers')
-      .select('id', { count: 'exact', head: true }),
-
+    supabase.from('suppliers').select('id', { count: 'exact', head: true }),
     supabase.from('government_awards')
       .select('id,contract_amount,award_date', { count: 'exact' })
       .limit(5000),
-
-    supabase.from('price_references')
-      .select('id', { count: 'exact', head: true })
+    supabase.from('price_references').select('id', { count: 'exact', head: true })
   ]);
 
-  const error =
-    suppliers.error ||
-    awards.error ||
-    prices.error;
+  const error = suppliers.error || awards.error || prices.error;
 
   if (error) {
     return res.status(500).json({ error: error.message });
   }
 
   const awardRows = awards.data || [];
-
   const totalValue = awardRows.reduce(
     (sum, row) => sum + (Number(row.contract_amount) || 0),
     0
@@ -329,12 +276,17 @@ app.get('/api/dashboard', async (_req, res) => {
     recorded_contract_value: totalValue,
     recent_awards: awardRows
       .filter(a => a.award_date)
-      .sort((a,b) => new Date(b.award_date) - new Date(a.award_date))
-      .slice(0,5)
+      .sort((a, b) => new Date(b.award_date) - new Date(a.award_date))
+      .slice(0, 5)
   });
 });
 
-// CONTACT DISCOVERY
+// --------------------------------------------------
+// PUBLIC CONTACT DISCOVERY
+// Returns candidate details for manual review.
+// Does not automatically save discovered details.
+// --------------------------------------------------
+
 function unique(values, limit = 20) {
   return [...new Set(
     values.map(x => String(x || '').trim()).filter(Boolean)
@@ -359,10 +311,24 @@ function safePublicHttpUrl(value) {
 
     if (!['http:', 'https:'].includes(u.protocol)) return null;
 
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
     if (
-      ['localhost','127.0.0.1','0.0.0.0'].includes(u.hostname) ||
-      u.hostname.endsWith('.local')
-    ) return null;
+      h === 'localhost' ||
+      h.endsWith('.localhost') ||
+      h.endsWith('.local') ||
+      h === '0.0.0.0' ||
+      h === '::' ||
+      h === '::1' ||
+      /^127\./.test(h) ||
+      /^10\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^169\.254\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      h === 'metadata.google.internal'
+    ) {
+      return null;
+    }
 
     return u.toString();
   } catch {
@@ -375,11 +341,11 @@ function extractContactCandidates(text) {
     .replace(/\[at\]|\(at\)/gi, '@')
     .replace(/\[dot\]|\(dot\)/gi, '.');
 
-  const emails =
-    t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+  const emails = t.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
 
-  const phones =
-    t.match(/(?:\+63|0063|0)\s?(?:\(?\d{1,3}\)?[\s.-]?)?(?:\d[\s.-]?){6,10}\d/g) || [];
+  const phones = t.match(
+    /(?:\+63|0063|0)\s?(?:\(?\d{1,3}\)?[\s.-]?)?(?:\d[\s.-]?){6,10}\d/g
+  ) || [];
 
   const addresses = [];
   const re = /(?:address|office address|business address|registered address|location)\s*[:\-]\s*([^\n|;]{12,220})/gi;
@@ -393,30 +359,38 @@ function extractContactCandidates(text) {
 }
 
 app.post('/api/contact-discovery', async (req, res) => {
-  const name = clean(req.body.business_name).slice(0,160);
+  const name = clean(req.body.business_name).slice(0, 160);
   const supplierId = clean(req.body.supplier_id);
 
   if (!name) {
-    return res.status(400).json({
-      error: 'Supplier name is required.'
-    });
+    return res.status(400).json({ error: 'Supplier name is required.' });
   }
 
   const retrievedAt = new Date().toISOString();
 
   const supplier = {
-    emails: [], phones: [], addresses: [],
-    contact_people: [], sources: []
+    emails: [],
+    phones: [],
+    addresses: [],
+    contact_people: [],
+    sources: []
   };
 
   const agency = {
-    names: [], emails: [], phones: [],
-    addresses: [], contact_people: [], sources: []
+    names: [],
+    emails: [],
+    phones: [],
+    addresses: [],
+    contact_people: [],
+    sources: []
   };
 
   const web = {
-    emails: [], phones: [], addresses: [],
-    websites: [], results: []
+    emails: [],
+    phones: [],
+    addresses: [],
+    websites: [],
+    results: []
   };
 
   const warnings = [];
@@ -456,7 +430,7 @@ app.post('/api/contact-discovery', async (req, res) => {
 
     const detailRows = [];
 
-    for (const a of awards.slice(0,15)) {
+    for (const a of awards.slice(0, 15)) {
       const num = a.award_number || a.philgeps_award_id;
       let d = null;
 
@@ -476,35 +450,20 @@ app.post('/api/contact-discovery', async (req, res) => {
 
       detailRows.push(r);
 
-      add(supplier.addresses,
-        r.supplier_address || r.address || r.awardee_address);
-
-      add(supplier.emails,
-        r.supplier_email || r.awardee_email || r.email);
-
-      add(supplier.phones,
-        r.supplier_phone || r.awardee_phone || r.phone);
-
+      add(supplier.addresses, r.supplier_address || r.address || r.awardee_address);
+      add(supplier.emails, r.supplier_email || r.awardee_email || r.email);
+      add(supplier.phones, r.supplier_phone || r.awardee_phone || r.phone);
       add(supplier.contact_people,
-        r.supplier_contact_person ||
-        r.awardee_contact_person ||
-        r.contact_person);
+        r.supplier_contact_person || r.awardee_contact_person || r.contact_person
+      );
 
-      add(agency.names,
-        r.procuring_entity || r.agency_name);
-
-      add(agency.addresses,
-        r.procuring_entity_address || r.agency_address);
-
-      add(agency.emails,
-        r.procuring_entity_email || r.agency_email);
-
-      add(agency.phones,
-        r.procuring_entity_phone || r.agency_phone);
-
+      add(agency.names, r.procuring_entity || r.agency_name);
+      add(agency.addresses, r.procuring_entity_address || r.agency_address);
+      add(agency.emails, r.procuring_entity_email || r.agency_email);
+      add(agency.phones, r.procuring_entity_phone || r.agency_phone);
       add(agency.contact_people,
-        r.procuring_entity_contact_person ||
-        r.agency_contact_person);
+        r.procuring_entity_contact_person || r.agency_contact_person
+      );
 
       const url = r.source_url || a.source_url;
 
@@ -523,14 +482,14 @@ app.post('/api/contact-discovery', async (req, res) => {
       }
     }
 
-    const addrHint = unique(supplier.addresses,1)[0] || '';
-    const personHint = unique(supplier.contact_people,1)[0] || '';
+    const addrHint = unique(supplier.addresses, 1)[0] || '';
+    const personHint = unique(supplier.contact_people, 1)[0] || '';
 
     const queries = [
       `"${name}" Philippines official contact email phone`,
       `"${name}" ${addrHint} contact email telephone`,
       ...(personHint ? [`"${name}" "${personHint}" contact`] : []),
-      ...unique(agency.names,3).map(
+      ...unique(agency.names, 3).map(
         x => `"${name}" "${x}" supplier Philippines contact`
       )
     ];
@@ -541,7 +500,7 @@ app.post('/api/contact-discovery', async (req, res) => {
           'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q),
           {
             headers: {
-              'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.7.2)',
+              'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)',
               'Accept': 'text/html'
             },
             signal: AbortSignal.timeout(10000)
@@ -559,7 +518,7 @@ app.post('/api/contact-discovery', async (req, res) => {
           /<div[^>]+class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*result[^"']*["']|$)/gi
         ) || [];
 
-        for (const b of blocks.slice(0,6)) {
+        for (const b of blocks.slice(0, 6)) {
           const m =
             b.match(/<a[^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i) ||
             b.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
@@ -570,20 +529,15 @@ app.post('/api/contact-discovery', async (req, res) => {
 
           try {
             const u = new URL(url);
-            if (
-              u.hostname.includes('duckduckgo.com') &&
-              u.searchParams.has('uddg')
-            ) {
+
+            if (u.hostname.includes('duckduckgo.com') && u.searchParams.has('uddg')) {
               url = decodeURIComponent(u.searchParams.get('uddg'));
             }
           } catch {}
 
           url = safePublicHttpUrl(url);
 
-          if (
-            url &&
-            !web.results.some(x => x.url === url)
-          ) {
+          if (url && !web.results.some(x => x.url === url)) {
             web.results.push({
               title: decodeHtml(m[2]),
               url,
@@ -597,26 +551,27 @@ app.post('/api/contact-discovery', async (req, res) => {
       }
     }
 
-    for (const r of web.results.slice(0,6)) {
+    for (const r of web.results.slice(0, 6)) {
       try {
         const page = await fetch(r.url, {
           headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.7.2)'
+            'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)'
           },
           signal: AbortSignal.timeout(7000)
         });
 
-        if (
-          !page.ok ||
-          !(page.headers.get('content-type') || '').includes('text/html')
-        ) continue;
+        if (!page.ok ||
+            !(page.headers.get('content-type') || '').includes('text/html')) {
+          continue;
+        }
 
-        const html = (await page.text()).slice(0,700000);
+        const html = (await page.text()).slice(0, 700000);
 
         const txt = decodeHtml(
-          html
-            .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
-            .replace(/<[^>]+>/g, ' ')
+          html.replace(
+            /<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,
+            ' '
+          ).replace(/<[^>]+>/g, ' ')
         );
 
         const c = extractContactCandidates(txt);
@@ -625,7 +580,7 @@ app.post('/api/contact-discovery', async (req, res) => {
         web.phones.push(...c.phones);
         web.addresses.push(...c.addresses);
 
-        const host = new URL(r.url).hostname.replace(/^www\./,'');
+        const host = new URL(r.url).hostname.replace(/^www\./, '');
 
         if (!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(host)) {
           web.websites.push(new URL(r.url).origin);
@@ -655,6 +610,23 @@ app.post('/api/contact-discovery', async (req, res) => {
       }))
     ];
 
+    const candidates = {
+      emails: unique([...supplier.emails, ...web.emails]),
+      phones: unique([...supplier.phones, ...web.phones]),
+      addresses: unique([...supplier.addresses, ...web.addresses]),
+      websites: unique(web.websites),
+      contact_people: unique(supplier.contact_people),
+      agencies: unique(agency.names),
+      agency_emails: unique(agency.emails),
+      agency_phones: unique(agency.phones),
+      agency_addresses: unique(agency.addresses),
+      agency_contact_people: unique(agency.contact_people)
+    };
+
+    // Do not write discovered details to the database here.
+    // The frontend presents candidates to the user, who can review
+    // and save them manually in the supplier editor.
+
     res.json({
       supplier_name: name,
       retrieved_at: retrievedAt,
@@ -663,22 +635,11 @@ app.post('/api/contact-discovery', async (req, res) => {
         philgeps_notices_opened: detailRows.length,
         public_web_results: web.results.length
       },
-      candidates: {
-        emails: unique([...supplier.emails,...web.emails]),
-        phones: unique([...supplier.phones,...web.phones]),
-        addresses: unique([...supplier.addresses,...web.addresses]),
-        websites: unique(web.websites),
-        contact_people: unique(supplier.contact_people),
-        agencies: unique(agency.names),
-        agency_emails: unique(agency.emails),
-        agency_phones: unique(agency.phones),
-        agency_addresses: unique(agency.addresses),
-        agency_contact_people: unique(agency.contact_people)
-      },
+      candidates,
       results: web.results,
       sources,
       warnings,
-      notice: 'PhilGEPS award notices are checked first. Public web suggestions may be incomplete or refer to similar names. Verify before saving.'
+      notice: 'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'
     });
   } catch (e) {
     res.status(500).json({
@@ -688,7 +649,10 @@ app.post('/api/contact-discovery', async (req, res) => {
   }
 });
 
+// --------------------------------------------------
 // SUPPLIER PROFILE
+// --------------------------------------------------
+
 app.get('/api/suppliers/:id/profile', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -720,19 +684,20 @@ app.get('/api/suppliers/:id/profile', async (req, res) => {
     awards: rows,
     award_count: rows.length,
     total_contract_value: rows.reduce(
-      (n,a) => n + (Number(a.contract_amount) || 0),
+      (n, a) => n + (Number(a.contract_amount) || 0),
       0
     ),
-    agencies: [
-      ...new Set(rows.map(a => a.procuring_entity).filter(Boolean))
-    ]
+    agencies: [...new Set(rows.map(a => a.procuring_entity).filter(Boolean))]
   });
 });
 
+// --------------------------------------------------
 // CSV EXPORTS
+// --------------------------------------------------
+
 function csvCell(value) {
   const s = String(value ?? '');
-  return '"' + s.replace(/"/g,'""') + '"';
+  return '"' + s.replace(/"/g, '""') + '"';
 }
 
 app.get('/api/export/suppliers.csv', async (_req, res) => {
@@ -749,19 +714,24 @@ app.get('/api/export/suppliers.csv', async (_req, res) => {
   }
 
   const cols = [
-    'business_name','business_category','address','email',
-    'phone','website','contact_person','contact_source_url',
-    'contact_verified','notes'
+    'business_name',
+    'business_category',
+    'address',
+    'email',
+    'phone',
+    'website',
+    'contact_person',
+    'contact_source_url',
+    'contact_verified',
+    'notes'
   ];
 
   const csv = [
     cols.join(','),
-    ...(data || []).map(r =>
-      cols.map(c => csvCell(r[c])).join(',')
-    )
+    ...(data || []).map(r => cols.map(c => csvCell(r[c])).join(','))
   ].join('\r\n');
 
-  res.setHeader('Content-Type','text/csv; charset=utf-8');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader(
     'Content-Disposition',
     'attachment; filename="cyxhunter-suppliers.csv"'
@@ -783,19 +753,23 @@ app.get('/api/export/awards.csv', async (_req, res) => {
   }
 
   const cols = [
-    'award_number','project_title','awardee_name',
-    'procuring_entity','contract_amount','currency',
-    'award_date','status','source_url'
+    'award_number',
+    'project_title',
+    'awardee_name',
+    'procuring_entity',
+    'contract_amount',
+    'currency',
+    'award_date',
+    'status',
+    'source_url'
   ];
 
   const csv = [
     cols.join(','),
-    ...(data || []).map(r =>
-      cols.map(c => csvCell(r[c])).join(',')
-    )
+    ...(data || []).map(r => cols.map(c => csvCell(r[c])).join(','))
   ].join('\r\n');
 
-  res.setHeader('Content-Type','text/csv; charset=utf-8');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader(
     'Content-Disposition',
     'attachment; filename="cyxhunter-government-awards.csv"'
@@ -803,7 +777,10 @@ app.get('/api/export/awards.csv', async (_req, res) => {
   res.send('\ufeff' + csv);
 });
 
-// SUPPLIER LIST
+// --------------------------------------------------
+// SUPPLIER MANAGEMENT
+// --------------------------------------------------
+
 app.get('/api/suppliers', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -828,24 +805,30 @@ app.get('/api/suppliers', async (req, res) => {
   res.json(data);
 });
 
-// ADD OR UPDATE SUPPLIER
 app.post('/api/suppliers', async (req, res) => {
   if (!dbRequired(res)) return;
 
   const b = req.body;
 
   if (!clean(b.business_name)) {
-    return res.status(400).json({
-      error: 'Business name is required.'
-    });
+    return res.status(400).json({ error: 'Business name is required.' });
   }
 
   const row = Object.fromEntries(
     [
-      'business_name','business_category','address','email',
-      'phone','website','contact_person','contact_source_url',
-      'notes','verification_status','verified_by',
-      'verification_method','verification_reference'
+      'business_name',
+      'business_category',
+      'address',
+      'email',
+      'phone',
+      'website',
+      'contact_person',
+      'contact_source_url',
+      'notes',
+      'verification_status',
+      'verified_by',
+      'verification_method',
+      'verification_reference'
     ].map(k => [k, clean(b[k]) || null])
   );
 
@@ -859,9 +842,7 @@ app.post('/api/suppliers', async (req, res) => {
     : 'Unverified';
 
   row.verification_date = clean(b.verification_date) || null;
-  row.contact_verified =
-    row.verification_status === 'Independently Verified';
-
+  row.contact_verified = row.verification_status === 'Independently Verified';
   row.contact_verified_at = row.contact_verified
     ? new Date().toISOString()
     : null;
@@ -880,10 +861,7 @@ app.post('/api/suppliers', async (req, res) => {
   const result = existing
     ? await supabase
         .from('suppliers')
-        .update({
-          ...row,
-          updated_at: new Date().toISOString()
-        })
+        .update({ ...row, updated_at: new Date().toISOString() })
         .eq('id', existing.id)
         .select()
         .single()
@@ -900,7 +878,6 @@ app.post('/api/suppliers', async (req, res) => {
   res.json(result.data);
 });
 
-// GET ONE SUPPLIER
 app.get('/api/suppliers/:id', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -917,16 +894,13 @@ app.get('/api/suppliers/:id', async (req, res) => {
   res.json(data);
 });
 
-// EDIT SUPPLIER
 app.put('/api/suppliers/:id', async (req, res) => {
   if (!dbRequired(res)) return;
 
   const b = req.body || {};
 
   if (!clean(b.business_name)) {
-    return res.status(400).json({
-      error: 'Business name is required.'
-    });
+    return res.status(400).json({ error: 'Business name is required.' });
   }
 
   const status = clean(b.verification_status) || 'Unverified';
@@ -937,16 +911,22 @@ app.put('/api/suppliers/:id', async (req, res) => {
     'Partially Verified',
     'Unverified'
   ].includes(status)) {
-    return res.status(400).json({
-      error: 'Invalid verification status.'
-    });
+    return res.status(400).json({ error: 'Invalid verification status.' });
   }
 
   const row = Object.fromEntries(
     [
-      'business_name','business_category','address','email',
-      'phone','website','contact_person','contact_source_url',
-      'notes','verified_by','verification_method',
+      'business_name',
+      'business_category',
+      'address',
+      'email',
+      'phone',
+      'website',
+      'contact_person',
+      'contact_source_url',
+      'notes',
+      'verified_by',
+      'verification_method',
       'verification_reference'
     ].map(k => [k, clean(b[k]) || null])
   );
@@ -954,11 +934,9 @@ app.put('/api/suppliers/:id', async (req, res) => {
   row.verification_status = status;
   row.verification_date = clean(b.verification_date) || null;
   row.contact_verified = status === 'Independently Verified';
-
   row.contact_verified_at = row.contact_verified
     ? new Date().toISOString()
     : null;
-
   row.updated_at = new Date().toISOString();
 
   const { data, error } = await supabase
@@ -975,7 +953,6 @@ app.put('/api/suppliers/:id', async (req, res) => {
   res.json(data);
 });
 
-// DELETE SUPPLIER
 app.delete('/api/suppliers/:id', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -991,16 +968,16 @@ app.delete('/api/suppliers/:id', async (req, res) => {
   res.json({ deleted: true });
 });
 
-// SAVE MANUAL PRICE REFERENCE
+// --------------------------------------------------
+// PRICE REFERENCES
+// --------------------------------------------------
+
 app.post('/api/prices', async (req, res) => {
   if (!dbRequired(res)) return;
 
   const b = req.body;
 
-  if (
-    !clean(b.item_name) ||
-    !(Number(b.unit_price) > 0)
-  ) {
+  if (!clean(b.item_name) || !(Number(b.unit_price) > 0)) {
     return res.status(400).json({
       error: 'Item name and positive unit price are required.'
     });
@@ -1015,8 +992,7 @@ app.post('/api/prices', async (req, res) => {
     price_type: clean(b.price_type) || 'Supplier quotation',
     source_name: clean(b.source_name),
     source_url: clean(b.source_url),
-    observed_at: b.observed_at ||
-      new Date().toISOString().slice(0,10),
+    observed_at: b.observed_at || new Date().toISOString().slice(0, 10),
     notes: clean(b.notes)
   };
 
@@ -1033,7 +1009,6 @@ app.post('/api/prices', async (req, res) => {
   res.json(data);
 });
 
-// SAVED PRICE REFERENCES
 app.get('/api/prices', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -1058,16 +1033,13 @@ app.get('/api/prices', async (req, res) => {
   const prices = (data || [])
     .map(x => Number(x.unit_price))
     .filter(x => x > 0)
-    .sort((a,b) => a-b);
+    .sort((a, b) => a - b);
 
   const median = prices.length
     ? (
         prices.length % 2
           ? prices[(prices.length - 1) / 2]
-          : (
-              prices[prices.length / 2 - 1] +
-              prices[prices.length / 2]
-            ) / 2
+          : (prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2
       )
     : null;
 
@@ -1085,7 +1057,6 @@ app.get('/api/prices', async (req, res) => {
   });
 });
 
-// GOVERNMENT AWARDS LIST
 app.get('/api/awards', async (req, res) => {
   if (!dbRequired(res)) return;
 
@@ -1110,11 +1081,10 @@ app.get('/api/awards', async (req, res) => {
   res.json(data || []);
 });
 
-// =====================================================
-// FREE ONLINE PRICE SEARCH
-// Public sources only. No paid search API subscription.
-// Results are indicative online listings, not quotations.
-// =====================================================
+// --------------------------------------------------
+// FREE PUBLIC-WEB PRICE DISCOVERY
+// These results are indicative and are not quotations.
+// --------------------------------------------------
 
 function priceDecodeHtml(value) {
   return String(value || '')
@@ -1123,9 +1093,7 @@ function priceDecodeHtml(value) {
     .replace(/&#x27;|&#39;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
-    .replace(/&#(\d+);/g, (_, n) =>
-      String.fromCharCode(Number(n))
-    )
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
     .replace(/<[^>]*>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1180,11 +1148,7 @@ function priceExtractJsonProducts(html) {
       ? x['@type']
       : [x['@type']];
 
-    if (
-      types.some(t =>
-        String(t).toLowerCase() === 'product'
-      )
-    ) {
+    if (types.some(t => String(t).toLowerCase() === 'product')) {
       const offers = Array.isArray(x.offers)
         ? x.offers
         : [x.offers || {}];
@@ -1209,10 +1173,7 @@ function priceExtractJsonProducts(html) {
         if (
           price > 0 &&
           currency === 'PHP' &&
-          (
-            !availability ||
-            /instock|limitedavailability/.test(availability)
-          )
+          (!availability || /instock|limitedavailability/.test(availability))
         ) {
           found.push({
             name: x.name || '',
@@ -1243,10 +1204,7 @@ function priceExtractJsonProducts(html) {
 }
 
 function priceExtractMeta(html) {
-  const tags = String(html || '').match(
-    /<meta\b[^>]*>/gi
-  ) || [];
-
+  const tags = String(html || '').match(/<meta\b[^>]*>/gi) || [];
   const meta = {};
 
   for (const tag of tags) {
@@ -1282,11 +1240,9 @@ function priceExtractMeta(html) {
     ''
   ).toLowerCase();
 
-  return (
-    amount > 0 &&
+  return amount > 0 &&
     currency === 'PHP' &&
     (!availability || /instock|available/.test(availability))
-  )
     ? [{
         name: meta['og:title'] || meta['twitter:title'] || '',
         price: amount,
@@ -1311,7 +1267,7 @@ async function priceFetchPublicPage(startUrl) {
       signal: AbortSignal.timeout(8000)
     });
 
-    if ([301,302,303,307,308].includes(response.status)) {
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
       const next = response.headers.get('location');
 
       if (!next) return null;
@@ -1333,7 +1289,7 @@ async function priceFetchPublicPage(startUrl) {
     }
 
     return {
-      html: (await response.text()).slice(0,1200000),
+      html: (await response.text()).slice(0, 1200000),
       url
     };
   }
@@ -1341,16 +1297,13 @@ async function priceFetchPublicPage(startUrl) {
   return null;
 }
 
-// ONLINE PRICE SEARCH API
 app.post('/api/price-search', async (req, res) => {
-  const item = clean(req.body.item).slice(0,180);
-  const specifications = clean(req.body.specifications).slice(0,500);
-  const unit = clean(req.body.unit).slice(0,40);
+  const item = clean(req.body.item).slice(0, 180);
+  const specifications = clean(req.body.specifications).slice(0, 500);
+  const unit = clean(req.body.unit).slice(0, 40);
 
   if (!item) {
-    return res.status(400).json({
-      error: 'Enter an item name to search.'
-    });
+    return res.status(400).json({ error: 'Enter an item name to search.' });
   }
 
   const query = [
@@ -1361,8 +1314,7 @@ app.post('/api/price-search', async (req, res) => {
 
   try {
     const searchUrl =
-      'https://html.duckduckgo.com/html/?q=' +
-      encodeURIComponent(query);
+      'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
 
     const searchResponse = await fetch(searchUrl, {
       headers: {
@@ -1374,8 +1326,7 @@ app.post('/api/price-search', async (req, res) => {
 
     if (!searchResponse.ok) {
       return res.status(502).json({
-        error: 'Public search provider returned HTTP ' +
-          searchResponse.status,
+        error: 'Public search provider returned HTTP ' + searchResponse.status,
         results: []
       });
     }
@@ -1388,7 +1339,7 @@ app.post('/api/price-search', async (req, res) => {
 
     const candidates = [];
 
-    for (const block of blocks.slice(0,12)) {
+    for (const block of blocks.slice(0, 12)) {
       const link =
         block.match(/<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i) ||
         block.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*result__a[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
@@ -1404,18 +1355,13 @@ app.post('/api/price-search', async (req, res) => {
           parsed.hostname.includes('duckduckgo.com') &&
           parsed.searchParams.has('uddg')
         ) {
-          target = decodeURIComponent(
-            parsed.searchParams.get('uddg')
-          );
+          target = decodeURIComponent(parsed.searchParams.get('uddg'));
         }
       } catch {}
 
       target = priceSafeUrl(target);
 
-      if (
-        target &&
-        !candidates.some(x => x.url === target)
-      ) {
+      if (target && !candidates.some(x => x.url === target)) {
         candidates.push({
           url: target,
           title: priceDecodeHtml(link[2])
@@ -1425,7 +1371,7 @@ app.post('/api/price-search', async (req, res) => {
 
     const results = [];
 
-    for (const candidate of candidates.slice(0,8)) {
+    for (const candidate of candidates.slice(0, 8)) {
       try {
         const page = await priceFetchPublicPage(candidate.url);
 
@@ -1442,9 +1388,9 @@ app.post('/api/price-search', async (req, res) => {
           if (!title || !(product.price > 0)) continue;
 
           if (
-            results.some(r =>
-              r.source_url === page.url &&
-              r.unit_price === product.price
+            results.some(
+              r => r.source_url === page.url &&
+                r.unit_price === product.price
             )
           ) {
             continue;
@@ -1456,8 +1402,7 @@ app.post('/api/price-search', async (req, res) => {
             currency: 'PHP',
             unit: unit || null,
             seller: product.seller || null,
-            source_name: new URL(page.url)
-              .hostname.replace(/^www\./,''),
+            source_name: new URL(page.url).hostname.replace(/^www\./, ''),
             source_url: page.url,
             observed_at: new Date().toISOString(),
             price_type: 'Public online listing',
@@ -1469,7 +1414,7 @@ app.post('/api/price-search', async (req, res) => {
       } catch {}
     }
 
-    results.sort((a,b) => a.unit_price - b.unit_price);
+    results.sort((a, b) => a.unit_price - b.unit_price);
 
     const values = results.map(x => x.unit_price);
 
@@ -1477,10 +1422,7 @@ app.post('/api/price-search', async (req, res) => {
       ? (
           values.length % 2
             ? values[(values.length - 1) / 2]
-            : (
-                values[values.length / 2 - 1] +
-                values[values.length / 2]
-              ) / 2
+            : (values[values.length / 2 - 1] + values[values.length / 2]) / 2
         )
       : null;
 
@@ -1506,18 +1448,18 @@ app.post('/api/price-search', async (req, res) => {
     });
   } catch (e) {
     res.status(502).json({
-      error: 'Online price search is temporarily unavailable: ' +
-        e.message,
+      error: 'Online price search is temporarily unavailable: ' + e.message,
       results: []
     });
   }
 });
 
+// --------------------------------------------------
 // START SERVER
+// --------------------------------------------------
+
 const port = process.env.PORT || 3000;
 
 app.listen(port, () => {
-  console.log(
-    `Cyxhunter Supplier Pulse listening on ${port}`
-  );
+  console.log(`Cyxhunter Supplier Pulse listening on ${port}`);
 });
