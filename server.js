@@ -46,7 +46,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.0', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.4.1', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -107,6 +107,7 @@ app.post('/api/save-awards', async (req,res) => {
   if (!rows.length) return res.status(400).json({error:'No identifiable PhilGEPS award records to save.'});
   const {data,error} = await supabase.from('government_awards').upsert(rows, {onConflict:'philgeps_award_id'}).select();
   if (error) return res.status(500).json({error:error.message});
+  // Link already-known suppliers to their award records without creating duplicate supplier entries.
   let linked = 0;
   for (const award of rows) {
     const {data: supplier} = await supabase.from('suppliers').select('id').ilike('business_name', award.awardee_name).limit(1).maybeSingle();
@@ -118,6 +119,7 @@ app.post('/api/save-awards', async (req,res) => {
   res.json({saved:data?.length || rows.length, linked});
 });
 
+// Dashboard metrics are calculated from saved records only.
 app.get('/api/dashboard', async (_req,res) => {
   if (!dbRequired(res)) return;
   const [suppliers, awards, prices] = await Promise.all([
@@ -132,6 +134,7 @@ app.get('/api/dashboard', async (_req,res) => {
   res.json({supplier_count:suppliers.count || 0, award_count:awards.count || 0, price_count:prices.count || 0, recorded_contract_value:totalValue, recent_awards:awardRows.filter(a=>a.award_date).sort((a,b)=>new Date(b.award_date)-new Date(a.award_date)).slice(0,5)});
 });
 
+// Public contact discovery v2.3.0: search public sources and return candidates for manual review.
 function unique(values, limit=20) { return [...new Set(values.map(x=>String(x||'').trim()).filter(Boolean))].slice(0,limit); }
 function decodeHtml(value) { return String(value||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(); }
 function safePublicHttpUrl(value) {
@@ -180,10 +183,13 @@ app.post('/api/contact-discovery', async (req,res) => {
     const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));web.emails.push(...snippet.emails);web.phones.push(...snippet.phones);web.addresses.push(...snippet.addresses);
     const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type}))];
     const candidates={emails:unique([...supplier.emails,...web.emails]),phones:unique([...supplier.phones,...web.phones]),addresses:unique([...supplier.addresses,...web.addresses]),websites:unique(web.websites),contact_people:unique(supplier.contact_people),agencies:unique(agency.names),agency_emails:unique(agency.emails),agency_phones:unique(agency.phones),agency_addresses:unique(agency.addresses),agency_contact_people:unique(agency.contact_people)};
+    // Do not write discovered details to the database here. The frontend presents
+    // candidates to the user, who can review and save them manually in the supplier editor.
     res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
   }catch(e){res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});}
 });
 
+// Supplier profile combines the saved supplier record with its recorded PhilGEPS awards.
 app.get('/api/suppliers/:id/profile', async (req,res) => {
   if (!dbRequired(res)) return;
   const {data:supplier,error} = await supabase.from('suppliers').select('*').eq('id',req.params.id).single();
@@ -194,6 +200,7 @@ app.get('/api/suppliers/:id/profile', async (req,res) => {
   res.json({supplier,awards:rows,award_count:rows.length,total_contract_value:rows.reduce((n,a)=>n+(Number(a.contract_amount)||0),0),agencies:[...new Set(rows.map(a=>a.procuring_entity).filter(Boolean))]});
 });
 
+// CSV exports use only records already saved in this application's database.
 function csvCell(value) { const s=String(value ?? ''); return '"'+s.replace(/"/g,'""')+'"'; }
 app.get('/api/export/suppliers.csv', async (_req,res) => {
   if (!dbRequired(res)) return;
@@ -244,6 +251,7 @@ app.get('/api/suppliers/:id', async (req,res) => {
   if (error) return res.status(404).json({error:error.message});
   res.json(data);
 });
+
 app.put('/api/suppliers/:id', async (req,res) => {
   if (!dbRequired(res)) return;
   const b = req.body || {};
@@ -260,6 +268,7 @@ app.put('/api/suppliers/:id', async (req,res) => {
   if (error) return res.status(500).json({error:error.message});
   res.json(data);
 });
+
 app.delete('/api/suppliers/:id', async (req,res) => {
   if (!dbRequired(res)) return;
   const { error } = await supabase.from('suppliers').delete().eq('id', req.params.id);
@@ -296,6 +305,8 @@ app.get('/api/awards', async (req,res) => {
   res.json(data||[]);
 });
 
+
+// Free public-web price discovery v2.4.1: Philippine-first search, verified price evidence, and transparent 20% estimate adjustment.
 function priceDecodeHtml(value) {
   return String(value || '')
     .replace(/&amp;/g, '&').replace(/&quot;/g, '"')
@@ -343,6 +354,8 @@ function priceTitleMatches(item, title) {
   const wanted=[...new Set(priceNormalizeWords(item))].filter(t=>t.length>1);
   const actual=new Set(priceNormalizeWords(title));
   if (!wanted.length || !actual.size) return false;
+  // Model/part-number tokens containing digits are mandatory: this prevents a
+  // different product or a generic home page from being treated as a match.
   const modelTokens=wanted.filter(t=>/\d/.test(t));
   if (modelTokens.some(t=>!actual.has(t))) return false;
   const matched=wanted.filter(t=>actual.has(t)).length;
@@ -421,7 +434,6 @@ async function getPhpRate(currency){
   const d=await r.json();if(!(Number(d.rate)>0)||!d.date)throw new Error('Invalid exchange-rate response');
   return {rate:Number(d.rate),date:d.date,source:'Frankfurter reference exchange rates',url};
 }
-
 app.post('/api/price-search',async(req,res)=>{
   const item=clean(req.body.item).slice(0,180),specifications=clean(req.body.specifications).slice(0,500),unit=clean(req.body.unit).slice(0,40);
   if(!item)return res.status(400).json({error:'Enter an item name to search.'});
@@ -435,19 +447,14 @@ app.post('/api/price-search',async(req,res)=>{
   const warnings=[],candidates=[];
   for(const query of queries){
     for(const engine of ['bing-rss','duckduckgo']){
-      try{
-        const found=await priceSearchEngine(engine,query.q);
-        for(const f of found){
-          if(!candidates.some(x=>x.url===f.url))candidates.push({...f,search_region:query.region,priority:query.priority});
-        }
-      }catch(e){warnings.push(`${engine}: ${e.message}`);}
+      try{const found=await priceSearchEngine(engine,query.q);for(const f of found){if(!candidates.some(x=>x.url===f.url))candidates.push({...f,search_region:query.region,priority:query.priority});}}
+      catch(e){warnings.push(`${engine}: ${e.message}`);}
     }
   }
   const results=[],rateCache={};
   for(const candidate of candidates.sort((a,b)=>a.priority-b.priority).slice(0,16)){
     try{
-      const page=await priceFetchPublicPage(candidate.url);
-      if(!page)continue;
+      const page=await priceFetchPublicPage(candidate.url);if(!page)continue;
       const html=page.html;
       const pageTitle=priceDecodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||'');
       const structured=priceExtractJsonProducts(html);
@@ -457,15 +464,14 @@ app.post('/api/price-search',async(req,res)=>{
       for(const product of pageProducts){
         const productTitle=priceDecodeHtml(product.name||'');
         const matchTitle=productTitle||pageTitle;
+        // Never substitute a search-result snippet or the user's query as a product title.
+        // A page must identify the requested item/model before any price is accepted.
         if(!priceTitleMatches(item,matchTitle))continue;
         if(!(product.price>0)||product.price>=100000000||!PRICE_CURRENCIES.has(product.currency))continue;
         if(results.some(x=>x.source_url===page.url&&x.original_price===product.price&&x.original_currency===product.currency))continue;
         let fx=null,phpPrice=null,conversionNote='';
-        try{
-          if(!rateCache[product.currency])rateCache[product.currency]=await getPhpRate(product.currency);
-          fx=rateCache[product.currency];
-          phpPrice=Number((product.price*fx.rate).toFixed(2));
-        }catch(e){conversionNote=e.message;}
+        try{if(!rateCache[product.currency])rateCache[product.currency]=await getPhpRate(product.currency);fx=rateCache[product.currency];phpPrice=Number((product.price*fx.rate).toFixed(2));}
+        catch(e){conversionNote=e.message;}
         const isPhp=product.currency==='PHP';
         results.push({
           item_name:matchTitle,original_price:product.price,original_currency:product.currency,
@@ -481,118 +487,45 @@ app.post('/api/price-search',async(req,res)=>{
       }
     }catch(e){warnings.push('A product page could not be checked: '+e.message);}
   }
-
-  // Google Shopping is a best-effort fallback, not an official API.
+  // Google Shopping is a best-effort final fallback only when the other public sources
+  // produce no verifiable listings. It is a public search page, not an official API.
   const googleShoppingUrl='https://www.google.com/search?tbm=shop&q='+encodeURIComponent(base+' Philippines price');
-  const googleShopping={
-    attempted:false,
-    status:'not_needed',
-    url:googleShoppingUrl,
-    details:'Google Shopping fallback was not needed because earlier sources returned verifiable listings.'
-  };
-
+  const googleShopping={attempted:false,status:'not_needed',url:googleShoppingUrl,details:'Google Shopping fallback was not needed because earlier sources returned verifiable listings.'};
   if(results.length===0){
     googleShopping.attempted=true;
     try{
-      const response=await fetch(googleShoppingUrl,{
-        headers:{
-          'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-          'Accept':'text/html,application/xhtml+xml'
-        },
-        signal:AbortSignal.timeout(10000)
-      });
-
-      if(!response.ok){
-        googleShopping.status='unavailable';
-        googleShopping.details='Google Shopping did not permit retrieval (HTTP '+response.status+'). Open the search link to review results manually.';
-      }else{
+      const response=await fetch(googleShoppingUrl,{headers:{'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36','Accept':'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(10000)});
+      if(!response.ok){googleShopping.status='unavailable';googleShopping.details='Google Shopping did not permit retrieval (HTTP '+response.status+'). Open the search link to review results manually.';}
+      else{
         const html=(await response.text()).slice(0,1500000);
         const title=priceDecodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||'');
         const products=[...priceExtractJsonProducts(html),...priceExtractMeta(html)];
         let extracted=0;
-
         for(const product of products){
           const productTitle=priceDecodeHtml(product.name||'');
           if(!productTitle||!priceTitleMatches(item,productTitle)||!(product.price>0)||!PRICE_CURRENCIES.has(product.currency))continue;
-
           let fx=null,phpPrice=null,conversionNote='';
-          try{
-            if(product.currency==='PHP'){
-              fx={rate:1,date:new Date().toISOString().slice(0,10),source:'No conversion needed'};
-            }else{
-              fx=await getPhpRate(product.currency);
-            }
-            phpPrice=Number((product.price*fx.rate).toFixed(2));
-          }catch(e){conversionNote=e.message;}
-
+          try{if(product.currency==='PHP'){fx={rate:1,date:new Date().toISOString().slice(0,10),source:'No conversion needed'};}else{fx=await getPhpRate(product.currency);}phpPrice=Number((product.price*fx.rate).toFixed(2));}
+          catch(e){conversionNote=e.message;}
           const isPhp=product.currency==='PHP';
-          results.push({
-            item_name:productTitle,
-            original_price:product.price,
-            original_currency:product.currency,
-            unit_price:isPhp?product.price:phpPrice,
-            currency:isPhp||phpPrice!==null?'PHP':product.currency,
-            php_price:isPhp?product.price:phpPrice,
-            exchange_rate:fx?.rate??null,
-            exchange_rate_date:fx?.date??null,
-            exchange_rate_source:fx?.source??null,
-            exchange_rate_url:fx?.url??null,
-            conversion_note:conversionNote,
-            unit:unit||null,
-            seller:product.seller||null,
-            source_name:'Google Shopping',
-            source_url:googleShoppingUrl,
-            observed_at:new Date().toISOString(),
-            source_region:'Google Shopping fallback',
-            search_engine:'Google Shopping public page',
-            evidence_type:product.evidence_type+' (Google Shopping fallback)',
-            price_type:'Public online listing',
-            verification_status:'Unverified listing — review source before use'
-          });
+          results.push({item_name:productTitle,original_price:product.price,original_currency:product.currency,unit_price:isPhp?product.price:phpPrice,currency:isPhp||phpPrice!==null?'PHP':product.currency,php_price:isPhp?product.price:phpPrice,exchange_rate:fx?.rate??null,exchange_rate_date:fx?.date??null,exchange_rate_source:fx?.source??null,exchange_rate_url:fx?.url??null,conversion_note:conversionNote,unit:unit||null,seller:product.seller||null,source_name:'Google Shopping',source_url:googleShoppingUrl,observed_at:new Date().toISOString(),source_region:'Google Shopping fallback',search_engine:'Google Shopping public page',evidence_type:product.evidence_type+' (Google Shopping fallback)',price_type:'Public online listing',verification_status:'Unverified listing — review source before use'});
           extracted++;
         }
-
-        if(extracted){
-          googleShopping.status='results_extracted';
-          googleShopping.details='Google Shopping fallback returned '+extracted+' structured product price record(s). Verify each merchant listing before use.';
-        }else{
-          googleShopping.status='no_verifiable_data';
-          googleShopping.details='Google Shopping page was reached, but no product price with a matching product title and explicit currency could be verified automatically. Open the search link to review results manually.';
-        }
-
-        if(title.toLowerCase().includes('before you continue')||/unusual traffic|not a robot|captcha/i.test(html.slice(0,30000))){
-          googleShopping.status='blocked';
-          googleShopping.details='Google presented an access or verification page. Open the search link to review results manually.';
-        }
+        if(extracted){googleShopping.status='results_extracted';googleShopping.details='Google Shopping fallback returned '+extracted+' structured product price record(s). Verify each merchant listing before use.';}
+        else{googleShopping.status='no_verifiable_data';googleShopping.details='Google Shopping page was reached, but no product price with a matching product title and explicit currency could be verified automatically. Open the search link to review results manually.';}
+        if(title.toLowerCase().includes('before you continue')||/unusual traffic|not a robot|captcha/i.test(html.slice(0,30000))){googleShopping.status='blocked';googleShopping.details='Google presented an access or verification page. Open the search link to review results manually.';}
       }
-    }catch(e){
-      googleShopping.status='unavailable';
-      googleShopping.details='Google Shopping could not be retrieved automatically: '+e.message+'. Open the search link to review results manually.';
-    }
+    }catch(e){googleShopping.status='unavailable';googleShopping.details='Google Shopping could not be retrieved automatically: '+e.message+'. Open the search link to review results manually.';}
   }
-
   results.sort((a,b)=>(a.php_price??Number.MAX_SAFE_INTEGER)-(b.php_price??Number.MAX_SAFE_INTEGER));
   const converted=results.filter(x=>Number.isFinite(x.php_price)).map(x=>x.php_price).sort((a,b)=>a-b);
   const median=converted.length?(converted.length%2?converted[(converted.length-1)/2]:(converted[converted.length/2-1]+converted[converted.length/2])/2):null;
-
-  res.json({
-    query:base,
-    count:results.length,
-    results,
-    summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,
-    confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',
-    sources_searched:[
-      'Bing RSS public search',
-      'DuckDuckGo HTML public search',
-      'Public supplier/product pages',
-      ...(googleShopping.attempted?['Google Shopping public-page fallback']:[]
-    )],
-    google_shopping_fallback:googleShopping,
-    exchange_rate_provider:'Frankfurter',
-    warnings:[...new Set(warnings)].slice(0,8),
-    source:'Free public web search and publicly accessible supplier/product pages',
-    note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent is supplied. Rates are reference rates, not bank or remittance quotes. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates. Results are not automatically saved.'
-  });
+  // The 20% uplift is an estimate-only layer. Original captured prices remain unchanged
+  // and are the values transferred to the saved price-reference form.
+  const adjusted=converted.map(value=>Number((value*1.20).toFixed(2))).sort((a,b)=>a-b);
+  const adjustedMedian=adjusted.length?(adjusted.length%2?adjusted[(adjusted.length-1)/2]:(adjusted[adjusted.length/2-1]+adjusted[adjusted.length/2])/2):null;
+  const resultsWithEstimate=results.map(result=>({...result,adjustment_rate:0.20,adjustment_amount_php:Number.isFinite(result.php_price)?Number((result.php_price*0.20).toFixed(2)):null,final_estimated_price_php:Number.isFinite(result.php_price)?Number((result.php_price*1.20).toFixed(2)):null}));
+  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. The 20% adjustment is applied only to the final estimate, never to the original captured price saved as a price reference. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates. Results are not automatically saved.'});
 });
 
 const port=process.env.PORT||3000;
