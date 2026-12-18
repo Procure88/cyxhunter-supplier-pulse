@@ -4,7 +4,7 @@ const cheerio = require('cheerio');
 
 const BASE = 'https://philgeps.gov.ph';
 const SEARCH_URL = `${BASE}/Indexes/getAwardNotices`;
-const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/1.3)';
+const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.0)';
 
 function cleanText(value) {
   return String(value ?? '')
@@ -26,12 +26,13 @@ function cookieHeader(headers) {
 }
 
 async function request(url, options = {}) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
-  try {
-    // Retry transient gateway/service failures. Search requests are safe to retry;
-    // the endpoint only retrieves portal search results and does not write data.
-    for (let attempt = 1; attempt <= 3; attempt++) {
+  // Retry transient gateway/service failures. Each attempt receives its own
+  // timeout controller so a timed-out first attempt does not poison retries.
+  let lastError = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
       const response = await fetch(url, {
         ...options,
         redirect: 'follow',
@@ -43,17 +44,17 @@ async function request(url, options = {}) {
         }
       });
       if (![502, 503, 504].includes(response.status) || attempt === 3) return response;
-      await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+      lastError = new Error(`PhilGEPS returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error.name === 'AbortError'
+        ? new Error(`PhilGEPS request timed out: ${url}`)
+        : new Error(`PhilGEPS request failed: ${error.message}`);
+    } finally {
+      clearTimeout(timeout);
     }
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      throw new Error(`PhilGEPS request timed out: ${url}`);
-    }
-    throw new Error(`PhilGEPS request failed: ${error.message}`);
-  } finally {
-    clearTimeout(timeout);
+    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt * 1000));
   }
-  throw new Error(`PhilGEPS request failed after retries: ${url}`);
+  throw lastError || new Error(`PhilGEPS request failed after retries: ${url}`);
 }
 
 function parseToken(html) {
