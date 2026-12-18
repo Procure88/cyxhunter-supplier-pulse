@@ -46,7 +46,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.3.1', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.3.2', database:!!supabase, philgepsSource:'PS-PhilGEPS official award notices'}));
 
 app.post('/api/extract', upload.single('file'), async (req,res) => {
   try {
@@ -390,7 +390,7 @@ function priceExtractVisibleText(html){
 async function priceFetchPublicPage(startUrl){
   let url=priceSafeUrl(startUrl);if(!url)return null;
   for(let hop=0;hop<4;hop++){
-    const response=await fetch(url,{redirect:'manual',headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.1)','Accept':'text/html'},signal:AbortSignal.timeout(8000)});
+    const response=await fetch(url,{redirect:'manual',headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.2)','Accept':'text/html'},signal:AbortSignal.timeout(8000)});
     if([301,302,303,307,308].includes(response.status)){const next=response.headers.get('location');if(!next)return null;url=priceSafeUrl(new URL(next,url).toString());if(!url)return null;continue;}
     if(!response.ok||!(response.headers.get('content-type')||'').toLowerCase().includes('text/html'))return null;
     return {html:(await response.text()).slice(0,1200000),url};
@@ -408,7 +408,7 @@ function parsePriceSearchLinks(html,engine){
 }
 async function priceSearchEngine(engine,query){
   const url=engine==='bing-rss'?'https://www.bing.com/search?format=rss&q='+encodeURIComponent(query):'https://html.duckduckgo.com/html/?q='+encodeURIComponent(query);
-  const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.1)','Accept':'text/html,application/rss+xml'},signal:AbortSignal.timeout(12000)});
+  const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.2)','Accept':'text/html,application/rss+xml'},signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw new Error(engine+' HTTP '+r.status);return parsePriceSearchLinks(await r.text(),engine);
 }
 async function getPhpRate(currency){
@@ -419,16 +419,34 @@ async function getPhpRate(currency){
   const d=await r.json();if(!(Number(d.rate)>0)||!d.date)throw new Error('Invalid exchange-rate response');
   return {rate:Number(d.rate),date:d.date,source:'Frankfurter reference exchange rates',url};
 }
+function priceNormalizeWords(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(/\s+/).filter(Boolean);
+}
+function priceProductMatch(query, title, pageText='') {
+  const q=priceNormalizeWords(query).filter(x=>!['the','and','with','for','printer','product','item','price','supply','supplies'].includes(x));
+  const t=priceNormalizeWords(title);
+  const p=priceNormalizeWords(pageText);
+  if(!q.length || !t.length) return false;
+  // Require the brand/model identifiers (long tokens or model-like tokens) in the actual page title.
+  const identifiers=q.filter(x=>x.length>=4 || /\d/.test(x));
+  const titleHits=identifiers.filter(x=>t.includes(x)).length;
+  const pageHits=identifiers.filter(x=>p.includes(x)).length;
+  const required=Math.min(identifiers.length, Math.max(2, Math.ceil(identifiers.length*0.6)));
+  return titleHits>=required && pageHits>=required;
+}
+function priceIsGenericLanding(url) {
+  try { const u=new URL(url); return !u.pathname.replace(/\/+$/,'') && !u.search; }
+  catch { return true; }
+}
 app.post('/api/price-search',async(req,res)=>{
   const item=clean(req.body.item).slice(0,180),specifications=clean(req.body.specifications).slice(0,500),unit=clean(req.body.unit).slice(0,40);
   if(!item)return res.status(400).json({error:'Enter an item name to search.'});
   const base=[item,specifications].filter(Boolean).join(' ');
-  // Philippine-first searches, followed by broad international searches.
   const queries=[
-    {q:`${base} Philippines price PHP supplier distributor`,region:'Philippines',priority:1},
-    {q:`${base} site:.ph price PHP`,region:'Philippines',priority:1},
-    {q:`${base} price manufacturer distributor international`,region:'International',priority:2},
-    {q:`${base} price USD EUR GBP JPY CNY`,region:'International',priority:2}
+    {q:`"${item}" ${specifications} Philippines price PHP supplier distributor`,region:'Philippines',priority:1},
+    {q:`"${item}" site:.ph price PHP`,region:'Philippines',priority:1},
+    {q:`"${item}" ${specifications} price manufacturer distributor international`,region:'International',priority:2},
+    {q:`"${item}" price USD EUR GBP JPY CNY`,region:'International',priority:2}
   ];
   const warnings=[],candidates=[];
   for(const query of queries){
@@ -437,27 +455,32 @@ app.post('/api/price-search',async(req,res)=>{
       catch(e){warnings.push(`${engine}: ${e.message}`);}
     }
   }
-  const results=[];const rateCache={};
-  for(const candidate of candidates.sort((a,b)=>a.priority-b.priority).slice(0,16)){
+  const results=[],rateCache={};
+  for(const candidate of candidates.sort((a,b)=>a.priority-b.priority).slice(0,24)){
     try{
-      const page=await priceFetchPublicPage(candidate.url);if(!page)continue;
-      const products=[...priceExtractJsonProducts(page.html),...priceExtractMeta(page.html),...priceExtractVisibleText(page.html)];
-      const pageTitle=(page.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1];
+      if(priceIsGenericLanding(candidate.url))continue;
+      const page=await priceFetchPublicPage(candidate.url);if(!page||priceIsGenericLanding(page.url))continue;
+      const html=page.html;
+      const pageTitle=priceDecodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||'');
+      const products=[...priceExtractJsonProducts(html),...priceExtractMeta(html)];
+      // Accept only product-specific structured data or product-price metadata.
+      // Generic currency amounts in page text are deliberately not treated as product prices.
       for(const product of products){
-        const title=product.name||candidate.title||priceDecodeHtml(pageTitle)||item;
+        const title=priceDecodeHtml(product.name||'');
         if(!title||!(product.price>0)||!PRICE_CURRENCIES.has(product.currency))continue;
+        if(!priceProductMatch(item,title,html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ')))continue;
         if(results.some(x=>x.source_url===page.url&&x.original_price===product.price&&x.original_currency===product.currency))continue;
         let fx=null,phpPrice=null,conversionNote='';
         try{if(!rateCache[product.currency])rateCache[product.currency]=await getPhpRate(product.currency);fx=rateCache[product.currency];phpPrice=product.price*fx.rate;}
         catch(e){conversionNote=e.message;}
-        results.push({item_name:title,original_price:product.price,original_currency:product.currency,unit_price:phpPrice,currency:product.currency==='PHP'?'PHP':null,php_price:phpPrice,exchange_rate:fx?.rate??null,exchange_rate_date:fx?.date??null,exchange_rate_source:fx?.source??null,exchange_rate_url:fx?.url??null,conversion_note:conversionNote,unit:unit||null,seller:product.seller||null,source_name:new URL(page.url).hostname.replace(/^www\./,''),source_url:page.url,observed_at:new Date().toISOString(),source_region:candidate.search_region,search_engine:candidate.engine,evidence_type:product.evidence_type,price_type:'Public online listing'});
+        results.push({item_name:title,original_price:product.price,original_currency:product.currency,unit_price:phpPrice,currency:product.currency==='PHP'?'PHP':null,php_price:phpPrice,exchange_rate:fx?.rate??null,exchange_rate_date:fx?.date??null,exchange_rate_source:fx?.source??null,exchange_rate_url:fx?.url??null,conversion_note:conversionNote,unit:unit||null,seller:product.seller||null,source_name:new URL(page.url).hostname.replace(/^www\./,''),source_url:page.url,observed_at:new Date().toISOString(),source_region:candidate.search_region,search_engine:candidate.engine,evidence_type:product.evidence_type,price_type:'Public online listing',verification:'Product title and page content matched searched item'});
       }
-    }catch{}
+    }catch(e){warnings.push('A candidate product page could not be verified.');}
   }
   results.sort((a,b)=>(a.php_price??Number.MAX_SAFE_INTEGER)-(b.php_price??Number.MAX_SAFE_INTEGER));
   const converted=results.filter(x=>Number.isFinite(x.php_price)).map(x=>x.php_price).sort((a,b)=>a-b);
   const median=converted.length?(converted.length%2?converted[(converted.length-1)/2]:(converted[converted.length/2-1]+converted[converted.length/2])/2):null;
-  res.json({query:base,count:results.length,results,summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages'],exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Philippine search results are prioritized, followed by international sources. Only explicit product price evidence with a recognized currency is shown. PHP equivalents use the latest available published Frankfurter reference rate, not an intraday bank or remittance quote. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates. Results are not automatically saved.'});
+  res.json({query:base,count:results.length,results,summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages'],exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:results.length?'Only product-specific pages whose title and page content match the searched item and expose structured product-price data or product-price metadata are displayed. PHP equivalents use published Frankfurter reference rates. Verify specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only, not supplier quotations or official procurement estimates.':'No verifiable product-specific price was found. Generic homepages, unrelated pages and currency amounts without a matching product title are rejected. Try the exact brand and model, or record a manual supplier quotation.',results_not_found:results.length===0});
 });
 
 
