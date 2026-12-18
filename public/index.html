@@ -35,6 +35,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
+    <span class="pill">VERSION 2.4.0</span>
   </div>
   <div class="cyx-clock" aria-label="Current Philippine date and time">
     <div><span class="clock-label">Philippine date</span><span id="cyxCurrentDate" class="clock-detail">Loading date...</span></div>
@@ -407,7 +408,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.3.2 — Price Search and Currency Display</p>
+    <p>Version 2.4.0 — Google Shopping Fallback and Price Intelligence</p>
   </footer>
 </main>
 
@@ -493,20 +494,32 @@
       onlineResults = data.results || data.prices || [];
 
       if (!onlineResults.length) {
+        const fallback = data.google_shopping_fallback || {};
+        const shoppingLink = safeLink(fallback.url);
         output.innerHTML =
-          '<div class="empty">No verifiable online prices were found. Try a shorter product name or a specific brand and model.</div>' +
+          '<div class="empty">No verifiable online prices were extracted automatically. This does not mean the product is unavailable.</div>' +
+          (fallback.details ? `<p class="notice"><b>Google Shopping fallback:</b> ${escapeHtml(fallback.details)}</p>` : '') +
+          (shoppingLink ? `<p><a href="${escapeHtml(shoppingLink)}" target="_blank" rel="noopener noreferrer">Review Google Shopping results ↗</a></p>` : '') +
           `<p class="notice">${escapeHtml(data.note || '')}</p>`;
         return;
       }
 
       const summary = data.summary || {};
+      const shopping = data.google_shopping_fallback || {};
+      const shoppingUrl = safeLink(shopping.url);
+      const warningHtml = (data.warnings || []).length
+        ? `<div class="notice"><b>Search warnings:</b><ul>${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul></div>` : '';
+      const shoppingHtml = shopping.attempted
+        ? `<div class="notice"><b>Google Shopping fallback:</b> ${escapeHtml(shopping.details || shopping.status || 'Fallback attempted.')}${shoppingUrl ? ` <a href="${escapeHtml(shoppingUrl)}" target="_blank" rel="noopener noreferrer">Open Google Shopping ↗</a>` : ''}</div>`
+        : '';
       const summaryHtml = `
         <div class="metric">
           <span>Price results: <b>${onlineResults.length}</b></span>
           <span>Lowest: <b>${summary.low != null ? money(summary.low, 'PHP') : 'Not available'}</b></span>
           <span>Median: <b>${summary.median != null ? money(summary.median, 'PHP') : 'Not available'}</b></span>
           <span>Highest: <b>${summary.high != null ? money(summary.high, 'PHP') : 'Not available'}</b></span>
-        </div>`;
+          <span>Evidence confidence: <b>${escapeHtml(data.confidence || 'Not rated')}</b></span>
+        </div>${shoppingHtml}${warningHtml}`;
 
       const cards = onlineResults.map((result, index) => {
         const url = safeLink(result.source_url || result.url);
@@ -517,6 +530,9 @@
         const title = result.item_name || result.title || item;
         const observed = result.observed_at || '';
         const evidence = result.evidence_type || 'Public page price evidence';
+        const status = result.verification_status || 'Unverified listing — review source before use';
+        const originalPrice = result.original_price != null
+          ? money(result.original_price, result.original_currency || result.currency || 'PHP') : 'Not stated';
         const fxNote = result.exchange_rate != null
           ? ` · FX: 1 ${escapeHtml(result.original_currency)} = ${Number(result.exchange_rate).toLocaleString('en-PH', { maximumFractionDigits: 6 })} PHP (${escapeHtml(result.exchange_rate_date || 'date unavailable')}; ${escapeHtml(result.exchange_rate_source || 'reference rate')})`
           : (result.original_currency && result.original_currency !== 'PHP' ? ' · PHP conversion unavailable; original currency shown' : '');
@@ -530,7 +546,9 @@
               ${unit ? ' · Unit: ' + escapeHtml(unit) : ''}
               ${observed ? ' · Observed: ' + escapeHtml(observed) : ''}
             </div>
+            <div class="meta">Original listed price: ${escapeHtml(originalPrice)}</div>
             <div class="meta">${escapeHtml(evidence)}${fxNote}</div>
+            <div class="meta">Status: ${escapeHtml(status)} · Region: ${escapeHtml(result.source_region || 'Not stated')}</div>
             ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
             ${hasPhpPrice && price != null && Number(price) > 0 ? `
               <button type="button" class="btn secondary" data-save-online="${index}">
