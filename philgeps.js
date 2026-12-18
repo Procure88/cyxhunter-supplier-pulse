@@ -4,7 +4,7 @@ const cheerio = require('cheerio');
 
 const BASE = 'https://philgeps.gov.ph';
 const SEARCH_URL = `${BASE}/Indexes/getAwardNotices`;
-const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.0)';
+const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.1)';
 
 function cleanText(value) {
   return String(value ?? '')
