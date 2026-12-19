@@ -5,7 +5,7 @@ const cheerio = require('cheerio');
 
 const BASE = 'https://philgeps.gov.ph';
 const SEARCH_URL = `${BASE}/Indexes/getAwardNotices`;
-const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.1)';
+const USER_AGENT = 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.2)';
 
 function cleanText(value) {
   return String(value ?? '')
@@ -407,6 +407,48 @@ function parseLineItems($) {
   return items;
 }
 
+function extractLastBetweenLabels(bodyText, startLabel, endLabel) {
+  const escapedStart = startLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedEnd = endLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(
+    `${escapedStart}\\s*:\\s*([\\s\\S]*?)\\s+${escapedEnd}\\s*:`,
+    'gi'
+  );
+
+  let match;
+  let value = '';
+
+  while ((match = regex.exec(bodyText)) !== null) {
+    value = cleanText(match[1]);
+  }
+
+  return value;
+}
+
+function isValidSupplierField(value) {
+  const text = cleanText(value);
+
+  if (!text || text.length > 240) return false;
+  if (/^(?:none|null|undefined|not stated|not stated \/ not extracted|n\/a)$/i.test(text)) return false;
+  if (/\b(?:award\s*type|contract\s*amount|award\s*date|published\s*date|approved\s*budget|procurement\s*mode|classification|business\s*category|delivery\s*location|view\s*document)\s*:/i.test(text)) return false;
+
+  return true;
+}
+
+function extractAwardeeSectionFields(bodyText) {
+  // The official PhilGEPS notice has a separate supplier information section.
+  // Use the final occurrence of the labels to avoid the upper metadata section.
+  const awardee = extractLastBetweenLabels(bodyText, 'Awardee', 'Address');
+  const address = extractLastBetweenLabels(bodyText, 'Address', 'Awardee Contact Person');
+  const contactPerson = extractLastBetweenLabels(bodyText, 'Awardee Contact Person', 'Corporate Title');
+
+  return {
+    awardee_name: isValidSupplierField(awardee) ? awardee : '',
+    supplier_address: isValidSupplierField(address) ? address : '',
+    supplier_contact_person: isValidSupplierField(contactPerson) ? contactPerson : ''
+  };
+}
+
 function parseDetail(html, baseRecord = {}) {
   const $ = cheerio.load(html);
   const bodyText = cleanText($('body').text());
@@ -504,27 +546,16 @@ function parseDetail(html, baseRecord = {}) {
     baseRecord.project_title ||
     '';
 
+  // Extract the supplier block using the exact sequence of labels
+  // shown in the official PhilGEPS award notice.
+  const awardeeFields = extractAwardeeSectionFields(bodyText);
+
   const awardee =
-    get(
-      ['Awardee', 'Awardee Name'],
-      ['Address', 'Awardee Contact Person']
-    ) ||
-    baseRecord.awardee_name ||
-    '';
+    awardeeFields.awardee_name ||
+    (isValidSupplierField(baseRecord.awardee_name) ? cleanText(baseRecord.awardee_name) : '');
 
-  // STRICT ADDRESS EXTRACTION.
-  // Never use broad body-text fallback for supplier contact information.
-  const address = findExactFieldValue($, [
-    'Supplier Address',
-    'Awardee Address',
-    'Address'
-  ]);
-
-  // STRICT CONTACT PERSON EXTRACTION.
-  const contactPerson = findExactFieldValue($, [
-    'Awardee Contact Person',
-    'Contact Person'
-  ]);
+  const address = awardeeFields.supplier_address;
+  const contactPerson = awardeeFields.supplier_contact_person;
 
   const lineItems = parseLineItems($);
 
