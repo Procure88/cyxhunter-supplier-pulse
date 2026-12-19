@@ -2,7 +2,7 @@
 /* ============================================================
    CYXHUNTER SUPPLIER PULSE
    Frontend Application Script
-   Version: 2.6.7
+   Version: 2.6.8
    Compatible with existing 2.6.x HTML and API routes
 
    FIX:
@@ -10,6 +10,8 @@
    - Correct content selectors: .tab-panel
    - Supports Supplier Discovery, Supplier Pool and Prices
    - Fixes awardee transfer to Supplier Pool
+   - Adds visible search loading status and spinner
+   - Prevents duplicate searches
    - Preserves existing API routes and database workflows
    ============================================================ */
 
@@ -22,6 +24,7 @@ let searches = 0;
 let editingSupplierId = null;
 let adminCsrfToken = null;
 let isAdmin = false;
+let isSearchingAwards = false;
 
 /* ============================================================
    GENERAL UTILITIES
@@ -426,7 +429,76 @@ function renderAwards(awards) {
   });
 }
 
+/* ============================================================
+   SEARCH LOADING STATUS
+   ============================================================ */
+
+function getSearchStatusElement(button) {
+  let status = $('searchStatus');
+
+  if (!status) {
+    status = document.createElement('div');
+    status.id = 'searchStatus';
+    status.className = 'search-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.style.display = 'none';
+    status.style.marginTop = '10px';
+    status.style.padding = '10px 12px';
+    status.style.borderRadius = '8px';
+    status.style.fontSize = '14px';
+    status.style.background = '#eaf3ff';
+    status.style.color = '#174ea6';
+    status.style.border = '1px solid #c9ddff';
+
+    if (button?.parentNode) {
+      button.insertAdjacentElement('afterend', status);
+    } else {
+      const results = $('results');
+      if (results?.parentNode) {
+        results.parentNode.insertBefore(status, results);
+      }
+    }
+  }
+
+  return status;
+}
+
+function setSearchStatus(message, state = 'loading') {
+  const button =
+    $('search') ||
+    $('searchAwards') ||
+    $('searchButton') ||
+    $('searchBtn');
+
+  const status = getSearchStatusElement(button);
+  if (!status) return;
+
+  status.style.display = 'block';
+  status.textContent = message;
+
+  if (state === 'success') {
+    status.style.background = '#edf7ed';
+    status.style.color = '#216e39';
+    status.style.borderColor = '#c7e5ce';
+  } else if (state === 'error') {
+    status.style.background = '#fff0f0';
+    status.style.color = '#a12622';
+    status.style.borderColor = '#f0c7c5';
+  } else {
+    status.style.background = '#eaf3ff';
+    status.style.color = '#174ea6';
+    status.style.borderColor = '#c9ddff';
+  }
+}
+
+/* ============================================================
+   SEARCH GOVERNMENT AWARDS
+   ============================================================ */
+
 async function searchAwards() {
+  if (isSearchingAwards) return;
+
   const values = getSearchValues();
 
   if (!values.query && !values.awardee) {
@@ -435,14 +507,52 @@ async function searchAwards() {
   }
 
   const button =
+    $('search') ||
     $('searchAwards') ||
     $('searchButton') ||
     $('searchBtn');
 
+  isSearchingAwards = true;
+
   if (button) {
     button.disabled = true;
-    button.textContent = 'Searching...';
+    button.setAttribute('aria-busy', 'true');
+    button.dataset.originalText =
+      button.textContent.trim() || 'Search Government Awards';
+
+    button.innerHTML = `
+      <span class="search-spinner"
+        aria-hidden="true"
+        style="
+          display:inline-block;
+          width:13px;
+          height:13px;
+          margin-right:8px;
+          border:2px solid currentColor;
+          border-right-color:transparent;
+          border-radius:50%;
+          vertical-align:-2px;
+          animation:cyxSearchSpin .7s linear infinite">
+      </span>
+      Searching...
+    `;
   }
+
+  if (!$('cyxSearchSpinnerStyle')) {
+    const style = document.createElement('style');
+    style.id = 'cyxSearchSpinnerStyle';
+    style.textContent = `
+      @keyframes cyxSearchSpin {
+        to { transform: rotate(360deg); }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  setSearchStatus(
+    'Searching government award records. Please wait. This may take a little while...',
+    'loading'
+  );
 
   try {
     const result = await api('/api/search-awards', {
@@ -464,22 +574,36 @@ async function searchAwards() {
     setText('resultCount', currentAwards.length);
     setText('searchCount', searches);
 
+    setSearchStatus(
+      `Search completed. ${currentAwards.length} award record${currentAwards.length === 1 ? '' : 's'} found.`,
+      'success'
+    );
+
     if (!currentAwards.length) {
       notify('No matching award records found.', 'info');
     }
 
   } catch (error) {
+    setSearchStatus(`Search failed: ${error.message}`, 'error');
     notify(error.message, 'error');
     console.error('Award search failed:', error);
 
   } finally {
+    isSearchingAwards = false;
+
     if (button) {
       button.disabled = false;
-      button.textContent = 'Search Government Awards';
+      button.removeAttribute('aria-busy');
+      button.textContent =
+        button.dataset.originalText || 'Search Government Awards';
+
+      delete button.dataset.originalText;
     }
   }
 }
 
+// The current HTML uses id="search" for this button.
+$('search')?.addEventListener('click', searchAwards);
 $('searchAwards')?.addEventListener('click', searchAwards);
 $('searchButton')?.addEventListener('click', searchAwards);
 $('searchBtn')?.addEventListener('click', searchAwards);
@@ -612,6 +736,7 @@ async function saveSupplier() {
   }
 
   const button = $('saveSupplier');
+
   if (button) {
     button.disabled = true;
     button.textContent = 'Saving...';
@@ -951,6 +1076,7 @@ async function loadDashboard() {
 
     // The 2.6.x page uses #dashboardStats as its dashboard container.
     const dashboard = $('dashboardStats');
+
     if (dashboard) {
       dashboard.innerHTML = `
         <div class="dashboard-stats">
@@ -1088,4 +1214,4 @@ refreshAdminStatus();
 // Expose tab function for compatibility with other page controls.
 window.showTab = showTab;
 
-console.log('Cyxhunter Supplier Pulse 2.6.7 initialized.');
+console.log('Cyxhunter Supplier Pulse 2.6.8 initialized.');
