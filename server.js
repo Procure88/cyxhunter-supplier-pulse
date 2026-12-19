@@ -11,6 +11,9 @@ const { searchAwardNotices, getAwardDetail } = require('./philgeps');
 
 const app = express();
 
+// Parse JSON before routes that read req.body (including administrator login).
+app.use(express.json({ limit: '2mb' }));
+
 // Version 2.6 administrator authentication. No third-party auth service required.
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
@@ -50,7 +53,7 @@ app.post('/api/admin/login', (req,res) => {
   const now = Date.now(); const prior = loginAttempts.get(ip) || { count: 0, until: now };
   if (prior.until > now && prior.count >= 8) return res.status(429).json({ error: 'Too many login attempts. Try again in 15 minutes.' });
   if (prior.until <= now) { prior.count = 0; prior.until = now + 15 * 60 * 1000; }
-  if (!safeEqual(req.body.password, ADMIN_PASSWORD)) { prior.count++; loginAttempts.set(ip, prior); return res.status(401).json({ error: 'Incorrect administrator password.' }); }
+  if (!safeEqual(req.body?.password, ADMIN_PASSWORD)) { prior.count++; loginAttempts.set(ip, prior); return res.status(401).json({ error: 'Incorrect administrator password.' }); }
   loginAttempts.delete(ip);
   const csrf = crypto.randomBytes(32).toString('base64url');
   const token = signSession({ exp: now + ADMIN_SESSION_SECONDS * 1000, csrf });
@@ -65,7 +68,6 @@ app.post('/api/admin/logout', requireAdmin, (req,res) => {
 });
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
-app.use(express.json({ limit: '2mb' }));
 app.use((req,res,next) => { res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','strict-origin-when-cross-origin'); res.setHeader('X-Frame-Options','DENY'); next(); });
 app.use(express.static('public'));
 
