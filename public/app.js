@@ -2,7 +2,7 @@
 /* ============================================================
    CYXHUNTER SUPPLIER PULSE
    Frontend Application Script
-   Version: 2.6.6
+   Version: 2.6.7
    Compatible with existing 2.6.x HTML and API routes
 
    FIX:
@@ -10,8 +10,6 @@
    - Correct content selectors: .tab-panel
    - Supports Supplier Discovery, Supplier Pool and Prices
    - Fixes awardee transfer to Supplier Pool
-   - Fixes Supplier Pool container selector
-   - Fixes Dashboard Overview statistics display
    - Preserves existing API routes and database workflows
    ============================================================ */
 
@@ -808,8 +806,8 @@ $('refreshDatabase')?.addEventListener('click', loadPool);
 
 function pricePayload() {
   return {
-    item_name: $('pname')?.value || $('itemName')?.value || '',
-    specifications: $('pspecs')?.value || $('priceSpecs')?.value || '',
+    item_name: $('pitem')?.value || $('pname')?.value || $('itemName')?.value || '',
+    specifications: $('pspec')?.value || $('pspecs')?.value || $('priceSpecs')?.value || '',
     unit: $('punit')?.value || 'Unit',
     unit_price: Number($('pprice')?.value || $('unitPrice')?.value || 0),
     quantity: Number($('pquantity')?.value || 0) || null,
@@ -850,7 +848,7 @@ async function savePrice() {
     notify('Price reference saved successfully.', 'success');
 
     [
-      'pname', 'itemName', 'pspecs', 'priceSpecs',
+      'pitem', 'pname', 'itemName', 'pspec', 'pspecs', 'priceSpecs',
       'pprice', 'unitPrice', 'pquantity',
       'psource', 'purl', 'pnotes'
     ].forEach(id => setValue(id, ''));
@@ -860,6 +858,7 @@ async function savePrice() {
 
   } catch (error) {
     notify(error.message, 'error');
+    console.error('Save price reference failed:', error);
 
   } finally {
     if (button) {
@@ -873,13 +872,16 @@ $('savePrice')?.addEventListener('click', savePrice);
 $('savePriceReference')?.addEventListener('click', savePrice);
 
 function renderPrices(result) {
-  const target = $('priceList') ||
+  const target = $('priceResults') ||
+    $('priceList') ||
     $('pricesList') ||
     $('priceRecords');
 
   if (!target) return;
 
-  const records = result.records || [];
+  const records = Array.isArray(result)
+    ? result
+    : (result.records || []);
 
   if (!records.length) {
     target.innerHTML = '<p>No price references saved yet.</p>';
@@ -897,7 +899,7 @@ function renderPrices(result) {
     `).join('');
   }
 
-  if (result.summary) {
+  if (!Array.isArray(result) && result.summary) {
     setText('priceLow', money(result.summary.low));
     setText('priceMedian', money(result.summary.median));
     setText('priceHigh', money(result.summary.high));
@@ -905,7 +907,8 @@ function renderPrices(result) {
 }
 
 async function loadPrices() {
-  const target = $('priceList') ||
+  const target = $('priceResults') ||
+    $('priceList') ||
     $('pricesList') ||
     $('priceRecords');
 
@@ -917,10 +920,12 @@ async function loadPrices() {
 
   } catch (error) {
     target.innerHTML = `<p>${esc(error.message)}</p>`;
+    console.error('Price references failed to load:', error);
   }
 }
 
 $('refreshPrices')?.addEventListener('click', loadPrices);
+$('loadPrices')?.addEventListener('click', loadPrices);
 
 /* ============================================================
    DASHBOARD
@@ -1083,4 +1088,4 @@ refreshAdminStatus();
 // Expose tab function for compatibility with other page controls.
 window.showTab = showTab;
 
-console.log('Cyxhunter Supplier Pulse 2.6.6 initialized.');
+console.log('Cyxhunter Supplier Pulse 2.6.7 initialized.');
