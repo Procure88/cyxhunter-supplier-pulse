@@ -2,111 +2,177 @@
 /* ============================================================
    CYXHUNTER SUPPLIER PULSE
    Frontend Application Script
-   Version: 2.6.3
-   Purpose: Supplier discovery, supplier pool and price references
+   Version: 2.6.4
+   Compatible with existing 2.6.x HTML and API routes
 
-   Search fix:
-   - Sends product keyword as "query"
-   - Sends supplier name as "awardee"
-   - Allows product-only, supplier-only or combined searches
+   FIX:
+   - Correct navigation selectors: .tabs .tab
+   - Correct content selectors: .tab-panel
+   - Supports Supplier Discovery, Supplier Pool and Prices
+   - Fixes awardee transfer to Supplier Pool
    - Preserves existing API routes and database workflows
    ============================================================ */
+
+'use strict';
 
 const $ = id => document.getElementById(id);
 
 let currentAwards = [];
 let searches = 0;
+let editingSupplierId = null;
+
+/* ============================================================
+   GENERAL UTILITIES
+   ============================================================ */
 
 function money(n) {
   if (n == null || n === '') return 'Not stated';
 
   const value = Number(n);
-
   if (!Number.isFinite(value)) return 'Not stated';
 
   return '₱' + value.toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
 }
 
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#39;'
-  }[c]));
+  })[c]);
 }
 
-function safeUrl(u) {
+function safeUrl(value) {
   try {
-    const x = new URL(u, window.location.origin);
+    const url = new URL(value, window.location.origin);
 
-    return ['http:', 'https:'].includes(x.protocol)
-      ? x.href
+    return ['http:', 'https:'].includes(url.protocol)
+      ? url.href
       : '#';
   } catch {
     return '#';
   }
 }
 
-async function api(path, opts = {}) {
-  const r = await fetch(path, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(opts.headers || {})
-    }
+function formatDate(value) {
+  if (!value) return 'Not stated';
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString('en-PH', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
+      });
+}
+
+async function api(path, options = {}) {
+  const headers = {
+    ...(options.body instanceof FormData
+      ? {}
+      : { 'Content-Type': 'application/json' }),
+    ...(options.headers || {})
+  };
+
+  const response = await fetch(path, {
+    ...options,
+    headers
   });
 
-  let j;
+  let data;
 
   try {
-    j = await r.json();
+    data = await response.json();
   } catch {
-    throw new Error('The server returned an invalid response.');
+    throw new Error(
+      `Server returned an unreadable response (${response.status}).`
+    );
   }
 
-  if (!r.ok) {
-    throw new Error(j.error || 'Request failed.');
+  if (!response.ok) {
+    throw new Error(
+      data.error || `Request failed (${response.status}).`
+    );
   }
 
-  return j;
+  return data;
 }
 
 /* ============================================================
-   TAB NAVIGATION
+   TAB NAVIGATION — CORRECTED
+   HTML uses:
+   .tabs .tab
+   .tab-panel
+   data-tab="discover", "pool", "prices"
    ============================================================ */
 
-function showTab(id, clicked) {
-  ['discover', 'pool', 'prices', 'projects', 'reports', 'settings']
-    .forEach(x => {
-      $(x)?.classList.toggle('hidden', x !== id);
-    });
+function showTab(id, clickedButton) {
+  const target = $(id);
 
-  document.querySelectorAll('.nav').forEach(x => {
-    x.classList.toggle('active', x === clicked);
+  if (!target || !target.classList.contains('tab-panel')) {
+    console.warn('Supplier Pulse: Tab panel not found:', id);
+    return;
+  }
+
+  // Show only the selected content panel.
+  document.querySelectorAll('.tab-panel').forEach(panel => {
+    panel.classList.toggle('hidden', panel.id !== id);
   });
 
-  if (id === 'pool') loadPool();
-  if (id === 'prices') loadPrices();
+  // Update the navigation button appearance.
+  document.querySelectorAll('.tabs .tab').forEach(button => {
+    button.classList.toggle(
+      'active',
+      button.dataset.tab === id
+    );
+  });
+
+  // Load database records when opening their respective tabs.
+  if (id === 'pool') {
+    loadPool();
+  }
+
+  if (id === 'prices') {
+    loadPrices();
+  }
+
+  // Scroll to the selected section on smaller screens.
+  target.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  });
 }
 
-document.querySelectorAll('.nav').forEach(b => {
-  b.addEventListener('click', () => {
-    showTab(b.dataset.tab, b);
+// Attach navigation listeners to the actual HTML buttons.
+document.querySelectorAll('.tabs .tab').forEach(button => {
+  button.addEventListener('click', event => {
+    event.preventDefault();
+
+    const tabId = button.dataset.tab;
+
+    if (tabId) {
+      showTab(tabId, button);
+    }
   });
 });
 
-document.querySelectorAll('[data-goto]').forEach(b => {
-  b.addEventListener('click', () => {
-    showTab(
-      b.dataset.goto,
-      document.querySelector(
-        '.nav[data-tab="' + b.dataset.goto + '"]'
-      )
-    );
+// Support links or buttons elsewhere in the page using data-goto.
+document.querySelectorAll('[data-goto]').forEach(button => {
+  button.addEventListener('click', event => {
+    event.preventDefault();
+
+    const tabId = button.dataset.goto;
+
+    if (tabId) {
+      showTab(tabId);
+    }
   });
 });
 
@@ -116,24 +182,24 @@ document.querySelectorAll('[data-goto]').forEach(b => {
 
 $('uploadMode')?.addEventListener('click', () => {
   document.querySelectorAll('.switches button')
-    .forEach(x => x.classList.remove('selected'));
+    .forEach(button => button.classList.remove('selected'));
 
-  $('uploadMode').classList.add('selected');
+  $('uploadMode')?.classList.add('selected');
 });
 
 $('detailsMode')?.addEventListener('click', () => {
   document.querySelectorAll('.switches button')
-    .forEach(x => x.classList.remove('selected'));
+    .forEach(button => button.classList.remove('selected'));
 
-  $('detailsMode').classList.add('selected');
+  $('detailsMode')?.classList.add('selected');
   $('query')?.focus();
 });
 
 $('pasteMode')?.addEventListener('click', () => {
   document.querySelectorAll('.switches button')
-    .forEach(x => x.classList.remove('selected'));
+    .forEach(button => button.classList.remove('selected'));
 
-  $('pasteMode').classList.add('selected');
+  $('pasteMode')?.classList.add('selected');
   $('specs')?.focus();
 });
 
@@ -145,65 +211,94 @@ $('file')?.addEventListener('change', () => {
 });
 
 $('extract')?.addEventListener('click', async () => {
-  const f = $('file')?.files[0];
+  const file = $('file')?.files[0];
 
-  if (!f) {
+  if (!file) {
     alert('Choose a file first.');
     return;
   }
 
-  const fd = new FormData();
-  fd.append('file', f);
+  const formData = new FormData();
+  formData.append('file', file);
 
-  $('filemsg').textContent = 'Reading document...';
+  const button = $('extract');
+
+  button.disabled = true;
+
+  if ($('filemsg')) {
+    $('filemsg').textContent = 'Reading document...';
+  }
 
   try {
-    const r = await fetch('/api/extract', {
+    const response = await fetch('/api/extract', {
       method: 'POST',
-      body: fd
+      body: formData
     });
 
-    const j = await r.json();
+    let result;
 
-    if (!r.ok) {
-      throw new Error(j.error || 'Document extraction failed.');
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error('Document extraction returned an invalid response.');
     }
 
-    $('specs').value = j.text || '';
-
-    if (!$('query').value.trim() && j.suggestedName) {
-      $('query').value = j.suggestedName;
+    if (!response.ok) {
+      throw new Error(
+        result.error || 'Document extraction failed.'
+      );
     }
 
-    $('filemsg').textContent =
-      'Extraction complete. Review the text before searching.';
+    if ($('specs')) {
+      $('specs').value = result.text || '';
+    }
 
-  } catch (e) {
-    $('filemsg').textContent = e.message;
+    if (
+      result.suggestedName &&
+      $('query') &&
+      !$('query').value.trim()
+    ) {
+      $('query').value = result.suggestedName;
+    }
+
+    if ($('filemsg')) {
+      $('filemsg').textContent =
+        'Extraction complete. Review the text before searching.';
+    }
+
+  } catch (error) {
+    if ($('filemsg')) {
+      $('filemsg').textContent = error.message;
+    }
+
+  } finally {
+    button.disabled = false;
   }
 });
 
 /* ============================================================
    PHILGEPS GOVERNMENT AWARD SEARCH
-   VERSION 2.6.3 SEARCH REQUEST CORRECTION
+   Supports:
+   1. Item keyword only
+   2. Supplier name only
+   3. Item keyword and supplier name together
    ============================================================ */
 
 $('search')?.addEventListener('click', async () => {
+  const query = $('query')?.value.trim() || '';
+  const awardee = $('supplierName')?.value.trim() || '';
+  const specifications = $('specs')?.value.trim() || '';
 
-  const q = $('query')?.value.trim() || '';
+  const button = $('search');
+  const output = $('results');
 
-  const awardee =
-    $('supplierName')?.value.trim() || '';
-
-  const specs =
-    $('specs')?.value.trim() || '';
-
-  // Allow item-only, supplier-only or combined searches.
-  if (!q && !awardee) {
+  if (!query && !awardee) {
     alert('Enter an item keyword or supplier name.');
     $('query')?.focus();
     return;
   }
+
+  if (button.disabled) return;
 
   searches++;
 
@@ -211,360 +306,725 @@ $('search')?.addEventListener('click', async () => {
     $('searchCount').textContent = searches;
   }
 
-  const output = $('results');
-  const button = $('search');
-
-  output.innerHTML =
-    '<p class="muted">Searching published PhilGEPS award records...</p>';
-
   button.disabled = true;
-  button.textContent = 'Searching...';
+  button.textContent = 'Searching Government Awards...';
+
+  if (output) {
+    output.innerHTML =
+      '<p class="muted">Searching published PhilGEPS award records. Please wait...</p>';
+  }
 
   try {
-
-    // IMPORTANT:
-    // The backend supplier filter expects the property "awardee".
     const requestBody = {
-      query: q,
-      awardee: awardee,
-      specifications: specs,
+      query,
+      awardee,
+      specifications,
       limit: 50
     };
 
-    const r = await api('/api/search-awards', {
+    const result = await api('/api/search-awards', {
       method: 'POST',
       body: JSON.stringify(requestBody)
     });
 
-    currentAwards = Array.isArray(r.awards)
-      ? r.awards
+    currentAwards = Array.isArray(result.awards)
+      ? result.awards
       : [];
 
-    const count = Number(r.count ?? currentAwards.length);
+    renderAwardResults(result);
 
-    let html = `
-      <h3>${count} published award record(s)</h3>
-      <p class="meta">${esc(r.note || '')}</p>
-    `;
+  } catch (error) {
+    currentAwards = [];
 
-    if (currentAwards.length) {
-
-      html += currentAwards.map((a, i) => `
-        <article class="result-card">
-
-          <h3>${esc(a.project_title || 'Untitled award')}</h3>
-
-          <div>
-            <b>${esc(a.awardee_name || 'Awardee not stated')}</b>
-          </div>
-
-          <div class="meta">
-            ${esc(a.procuring_entity || 'Agency not stated')}
-            ·
-            ${a.award_date
-              ? new Date(a.award_date).toLocaleDateString()
-              : 'Date not stated'}
-          </div>
-
-          <p class="amount">
-            ${money(a.contract_amount)}
-            <span class="meta">total contract amount</span>
-          </p>
-
-          <div class="result-actions">
-
-            <button
-              class="smallbtn"
-              type="button"
-              onclick="saveAwardSupplier(${i})">
-              Add awardee to supplier pool
-            </button>
-
-            <a
-              class="quiet"
-              target="_blank"
-              rel="noopener noreferrer"
-              href="${safeUrl(a.source_url)}">
-              View official PhilGEPS award ↗
-            </a>
-
-          </div>
-
-        </article>
-      `).join('');
-
-    } else {
-
-      html += `
-        <div class="empty">
-          No published matching awards found.
-
-          Try another keyword or check the official source.
-
-          A missing result does not prove that a supplier
-          has no government project history.
-        </div>
+    if (output) {
+      output.innerHTML = `
+        <p class="notice">
+          ${esc(error.message)}
+          <br>
+          <a
+            href="https://philgeps.gov.ph/Indexes/getAwardNotices"
+            target="_blank"
+            rel="noopener noreferrer">
+            Open PhilGEPS Open Data
+          </a>
+        </p>
       `;
     }
 
-    output.innerHTML = html;
-
-  } catch (e) {
-
-    output.innerHTML = `
-      <p class="notice">
-        ${esc(e.message)}
-        <br>
-        <a
-          href="https://philgeps.gov.ph/Indexes/getAwardNotices"
-          target="_blank"
-          rel="noopener noreferrer">
-          Open PhilGEPS Open Data
-        </a>
-      </p>
-    `;
-
   } finally {
-
     button.disabled = false;
     button.textContent = 'Search Government Awards';
-
   }
 });
+
+/* ============================================================
+   DISPLAY AWARD SEARCH RESULTS
+   ============================================================ */
+
+function renderAwardResults(result) {
+  const output = $('results');
+
+  if (!output) return;
+
+  const count = Number(
+    result.count ?? currentAwards.length
+  );
+
+  let html = `
+    <h3>${count} published award record(s)</h3>
+    <p class="meta">${esc(result.note || '')}</p>
+  `;
+
+  if (currentAwards.length) {
+    html += currentAwards.map((award, index) => `
+      <article class="result-card">
+
+        <h3>
+          ${esc(award.project_title || 'Untitled award')}
+        </h3>
+
+        <div>
+          <b>
+            ${esc(award.awardee_name || 'Awardee not stated')}
+          </b>
+        </div>
+
+        <div class="meta">
+          ${esc(award.procuring_entity || 'Agency not stated')}
+          ·
+          ${esc(formatDate(award.award_date))}
+        </div>
+
+        <p class="amount">
+          ${money(award.contract_amount)}
+          <span class="meta">total contract amount</span>
+        </p>
+
+        <div class="result-actions">
+
+          <button
+            class="smallbtn"
+            type="button"
+            data-save-award="${index}">
+            Add awardee to supplier pool
+          </button>
+
+          <a
+            class="quiet"
+            target="_blank"
+            rel="noopener noreferrer"
+            href="${safeUrl(award.source_url)}">
+            View official PhilGEPS award ↗
+          </a>
+
+        </div>
+
+      </article>
+    `).join('');
+
+  } else {
+    html += `
+      <div class="empty">
+        No published matching awards found.
+
+        Try another keyword or check the official source.
+
+        A missing result does not prove that a supplier
+        has no government project history.
+      </div>
+    `;
+  }
+
+  output.innerHTML = html;
+
+  // Attach transfer buttons after rendering.
+  output.querySelectorAll('[data-save-award]').forEach(button => {
+    button.addEventListener('click', () => {
+      const index = Number(button.dataset.saveAward);
+      saveAwardSupplier(index);
+    });
+  });
+}
 
 /* ============================================================
    TRANSFER AWARDEE TO SUPPLIER POOL
    ============================================================ */
 
-window.saveAwardSupplier = async i => {
+function saveAwardSupplier(index) {
+  const award = currentAwards[index];
 
-  const a = currentAwards[i];
-
-  if (!a) {
+  if (!award) {
     alert('Award record not found.');
     return;
   }
 
-  $('sname').value = a.awardee_name || '';
+  if (!award.awardee_name) {
+    alert(
+      'The official award record has no extracted supplier name. Verify the official notice before saving.'
+    );
+    return;
+  }
 
-  $('scategory').value =
-    'From PhilGEPS award search';
+  // Populate supplier information.
+  $('sname').value = award.awardee_name || '';
 
-  $('snotes').value =
-    'Matched award: ' + (a.project_title || 'Not stated') +
-    ' | Agency: ' + (a.procuring_entity || 'Not stated') +
-    ' | Amount: ' + money(a.contract_amount) +
-    ' | Source: ' + (a.source_url || '');
+  if ($('scategory')) {
+    $('scategory').value =
+      award.business_category ||
+      award.classification ||
+      'From PhilGEPS award search';
+  }
 
-  showTab(
-    'pool',
-    document.querySelector('.nav[data-tab="pool"]')
-  );
-};
+  if ($('saddress')) {
+    $('saddress').value =
+      award.supplier_address ||
+      award.awardee_address ||
+      '';
+  }
+
+  if ($('scontact')) {
+    $('scontact').value =
+      award.supplier_contact_person ||
+      award.awardee_contact_person ||
+      '';
+  }
+
+  if ($('ssource')) {
+    $('ssource').value = award.source_url || '';
+  }
+
+  if ($('sstatus')) {
+    $('sstatus').value = 'Source Verified';
+  }
+
+  if ($('sdate')) {
+    $('sdate').value = new Date().toISOString().slice(0, 10);
+  }
+
+  if ($('smethod')) {
+    $('smethod').value =
+      'Official PhilGEPS / PS-PhilGEPS award notice';
+  }
+
+  if ($('sreference')) {
+    $('sreference').value =
+      award.award_number ||
+      award.notice_reference_number ||
+      '';
+  }
+
+  if ($('sverifier')) {
+    $('sverifier').value = '';
+  }
+
+  $('snotes').value = [
+    'Matched official award: ' + (award.project_title || 'Not stated'),
+    'Agency: ' + (award.procuring_entity || 'Not stated'),
+    'Contract amount: ' + money(award.contract_amount),
+    'Approved budget: ' + money(award.approved_budget),
+    'Award date: ' + (award.award_date || ''),
+    'Award number: ' + (award.award_number || ''),
+    'Procurement mode: ' + (award.procurement_mode || ''),
+    'Source: ' + (award.source_url || ''),
+    'Contact details are source-extracted and require review.'
+  ].join('\n');
+
+  // Prepare a new supplier record.
+  editingSupplierId = null;
+
+  if ($('editMode')) {
+    $('editMode').textContent =
+      'New supplier record from official award search.';
+  }
+
+  if ($('saveSupplier')) {
+    $('saveSupplier').textContent = 'Save Supplier';
+  }
+
+  if ($('cancelEdit')) {
+    $('cancelEdit').classList.add('hidden');
+  }
+
+  // CORRECTED NAVIGATION:
+  // This now matches the actual HTML selector.
+  showTab('pool');
+
+  $('sname')?.focus();
+}
 
 /* ============================================================
-   SUPPLIER DATABASE
+   SUPPLIER DATABASE — SAVE
    ============================================================ */
 
 $('saveSupplier')?.addEventListener('click', async () => {
+  const name = $('sname')?.value.trim() || '';
+
+  if (!name) {
+    alert('Enter the supplier or business name.');
+    $('sname')?.focus();
+    return;
+  }
 
   const body = {
-    business_name: $('sname').value,
-    business_category: $('scategory').value,
-    email: $('semail').value,
-    phone: $('sphone').value,
-    address: $('saddress').value,
-    website: $('swebsite').value,
-    contact_person: $('scontact').value,
-    contact_source_url: $('ssource').value,
-    notes: $('snotes').value,
-    contact_verified: $('sverified')?.checked || false
+    business_name: name,
+    business_category: $('scategory')?.value || '',
+    email: $('semail')?.value || '',
+    phone: $('sphone')?.value || '',
+    address: $('saddress')?.value || '',
+    website: $('swebsite')?.value || '',
+    contact_person: $('scontact')?.value || '',
+    contact_source_url: $('ssource')?.value || '',
+    notes: $('snotes')?.value || '',
+    contact_verified: false,
+    verification_status: $('sstatus')?.value || 'Unverified',
+    verification_date: $('sdate')?.value || null,
+    verified_by: $('sverifier')?.value || '',
+    verification_method: $('smethod')?.value || '',
+    verification_reference: $('sreference')?.value || ''
   };
 
+  const button = $('saveSupplier');
+
+  button.disabled = true;
+
   try {
+    if (editingSupplierId) {
+      await api(
+        '/api/suppliers/' + encodeURIComponent(editingSupplierId),
+        {
+          method: 'PUT',
+          body: JSON.stringify(body)
+        }
+      );
 
-    await api('/api/suppliers', {
-      method: 'POST',
-      body: JSON.stringify(body)
-    });
+      alert('Supplier record updated successfully.');
 
-    alert('Supplier saved.');
-    loadPool();
+    } else {
+      await api('/api/suppliers', {
+        method: 'POST',
+        body: JSON.stringify(body)
+      });
 
-  } catch (e) {
-    alert(e.message);
+      alert('Supplier saved successfully.');
+    }
+
+    resetSupplierForm();
+    await loadPool();
+    await loadDashboard();
+
+  } catch (error) {
+    alert(error.message);
+
+  } finally {
+    button.disabled = false;
   }
 });
 
-async function loadPool() {
+/* ============================================================
+   RESET SUPPLIER FORM
+   ============================================================ */
 
-  try {
+function resetSupplierForm() {
+  editingSupplierId = null;
 
-    const rows = await api('/api/suppliers');
+  [
+    'sname',
+    'scategory',
+    'semail',
+    'sphone',
+    'saddress',
+    'swebsite',
+    'scontact',
+    'ssource',
+    'snotes',
+    'sdate',
+    'sverifier',
+    'smethod',
+    'sreference'
+  ].forEach(id => {
+    if ($(id)) $(id).value = '';
+  });
 
-    $('poolList').innerHTML = rows.length
-      ? rows.map(s => `
-        <article class="supplier-card">
+  if ($('sstatus')) {
+    $('sstatus').value = 'Unverified';
+  }
 
-          <h3>${esc(s.business_name)}</h3>
+  if ($('editMode')) {
+    $('editMode').textContent = '';
+  }
 
-          <div class="meta">
-            ${esc(s.business_category || 'Uncategorized')}
-            ·
-            ${s.contact_verified
-              ? 'Verified contact'
-              : 'Contact not verified'}
-          </div>
+  if ($('saveSupplier')) {
+    $('saveSupplier').textContent = 'Save Supplier';
+  }
 
-          <p>
-            ${esc(s.address || 'Address not recorded')}
-            <br>
-            ${esc(s.email || 'No email')}
-            ·
-            ${esc(s.phone || 'No phone')}
-          </p>
-
-          ${s.website
-            ? `<a href="${safeUrl(s.website)}" target="_blank" rel="noopener noreferrer">Website ↗</a>`
-            : ''}
-
-          ${s.contact_source_url
-            ? `<a href="${safeUrl(s.contact_source_url)}" target="_blank" rel="noopener noreferrer">Contact source ↗</a>`
-            : ''}
-
-          <p>
-            <button
-              class="smallbtn"
-              type="button"
-              onclick="deleteSupplier('${esc(s.id)}')">
-              Delete supplier
-            </button>
-          </p>
-
-        </article>
-      `).join('')
-      : '<div class="empty">No suppliers saved yet.</div>';
-
-  } catch (e) {
-
-    $('poolList').innerHTML =
-      `<p class="notice">${esc(e.message)}</p>`;
-
+  if ($('cancelEdit')) {
+    $('cancelEdit').classList.add('hidden');
   }
 }
 
-window.deleteSupplier = async id => {
+$('cancelEdit')?.addEventListener('click', resetSupplierForm);
 
+/* ============================================================
+   LOAD SUPPLIER DATABASE
+   ============================================================ */
+
+async function loadPool() {
+  const output = $('poolList');
+
+  if (!output) return;
+
+  output.innerHTML =
+    '<p class="muted">Loading supplier records...</p>';
+
+  try {
+    const suppliers = await api('/api/suppliers');
+
+    if (!Array.isArray(suppliers) || !suppliers.length) {
+      output.innerHTML =
+        '<div class="empty">No suppliers saved yet.</div>';
+      return;
+    }
+
+    output.innerHTML = suppliers.map(supplier => `
+      <article class="supplier-card">
+
+        <h3>${esc(supplier.business_name)}</h3>
+
+        <div class="meta">
+          ${esc(supplier.business_category || 'Uncategorized')}
+          ·
+          ${esc(
+            supplier.verification_status ||
+            (supplier.contact_verified
+              ? 'Verified contact'
+              : 'Contact not verified')
+          )}
+        </div>
+
+        <p>
+          ${esc(supplier.address || 'Address not recorded')}
+          <br>
+          ${esc(supplier.email || 'No email')}
+          ·
+          ${esc(supplier.phone || 'No phone')}
+
+          <br>
+          <b>Contact person:</b>
+          ${esc(supplier.contact_person || 'Not recorded')}
+
+          <br>
+          <b>Verified by:</b>
+          ${esc(supplier.verified_by || 'Not recorded')}
+
+          ${supplier.verification_date ? `
+            <br>
+            <b>Verification date:</b>
+            ${esc(formatDate(supplier.verification_date))}
+          ` : ''}
+
+          ${supplier.verification_method ? `
+            <br>
+            <b>Method:</b>
+            ${esc(supplier.verification_method)}
+          ` : ''}
+
+          ${supplier.verification_reference ? `
+            <br>
+            <b>Reference:</b>
+            ${esc(supplier.verification_reference)}
+          ` : ''}
+        </p>
+
+        ${supplier.notes ? `
+          <p>${esc(supplier.notes)}</p>
+        ` : ''}
+
+        ${supplier.website ? `
+          <a
+            href="${safeUrl(supplier.website)}"
+            target="_blank"
+            rel="noopener noreferrer">
+            Website ↗
+          </a>
+        ` : ''}
+
+        ${supplier.contact_source_url ? `
+          <a
+            href="${safeUrl(supplier.contact_source_url)}"
+            target="_blank"
+            rel="noopener noreferrer">
+            Contact source ↗
+          </a>
+        ` : ''}
+
+        <p>
+          <button
+            type="button"
+            class="smallbtn"
+            data-edit-supplier="${esc(supplier.id)}">
+            Edit supplier
+          </button>
+
+          <button
+            type="button"
+            class="smallbtn"
+            data-delete-supplier="${esc(supplier.id)}">
+            Delete supplier
+          </button>
+        </p>
+
+      </article>
+    `).join('');
+
+    output.querySelectorAll('[data-edit-supplier]').forEach(button => {
+      button.addEventListener('click', () => {
+        editSupplier(button.dataset.editSupplier);
+      });
+    });
+
+    output.querySelectorAll('[data-delete-supplier]').forEach(button => {
+      button.addEventListener('click', () => {
+        deleteSupplier(button.dataset.deleteSupplier);
+      });
+    });
+
+  } catch (error) {
+    output.innerHTML =
+      `<p class="notice">${esc(error.message)}</p>`;
+  }
+}
+
+/* ============================================================
+   EDIT SUPPLIER
+   ============================================================ */
+
+async function editSupplier(id) {
+  try {
+    const supplier = await api(
+      '/api/suppliers/' + encodeURIComponent(id)
+    );
+
+    editingSupplierId = id;
+
+    const fields = {
+      sname: 'business_name',
+      scategory: 'business_category',
+      semail: 'email',
+      sphone: 'phone',
+      saddress: 'address',
+      swebsite: 'website',
+      scontact: 'contact_person',
+      ssource: 'contact_source_url',
+      snotes: 'notes',
+      sstatus: 'verification_status',
+      sdate: 'verification_date',
+      sverifier: 'verified_by',
+      smethod: 'verification_method',
+      sreference: 'verification_reference'
+    };
+
+    Object.entries(fields).forEach(([id, key]) => {
+      if ($(id)) {
+        $(id).value = supplier[key] || '';
+      }
+    });
+
+    if ($('editMode')) {
+      $('editMode').textContent =
+        'Editing supplier record: ' +
+        (supplier.business_name || '');
+    }
+
+    if ($('saveSupplier')) {
+      $('saveSupplier').textContent = 'Update Supplier';
+    }
+
+    $('cancelEdit')?.classList.remove('hidden');
+
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    });
+
+    $('sname')?.focus();
+
+  } catch (error) {
+    alert('Unable to load supplier record: ' + error.message);
+  }
+}
+
+/* ============================================================
+   DELETE SUPPLIER
+   ============================================================ */
+
+async function deleteSupplier(id) {
   if (!confirm('Delete this supplier from your pool?')) {
     return;
   }
 
   try {
-
     await api(
       '/api/suppliers/' + encodeURIComponent(id),
       { method: 'DELETE' }
     );
 
-    loadPool();
+    await loadPool();
+    await loadDashboard();
 
-  } catch (e) {
-    alert(e.message);
+  } catch (error) {
+    alert(error.message);
   }
-};
+}
 
 $('refreshPool')?.addEventListener('click', loadPool);
 
+// Preserve compatibility with any existing inline calls.
+window.deleteSupplier = deleteSupplier;
+window.saveAwardSupplier = saveAwardSupplier;
+
 /* ============================================================
-   PRICE REFERENCE DATABASE
+   PRICE REFERENCE DATABASE — SAVE
    ============================================================ */
 
 $('savePrice')?.addEventListener('click', async () => {
+  const item = $('pitem')?.value.trim() || '';
+  const price = $('pprice')?.value;
+
+  if (!item || price === '') {
+    alert('Enter the item name and unit price.');
+    return;
+  }
 
   const body = {
-    item_name: $('pitem').value,
-    specifications: $('pspec').value,
-    unit: $('punit').value,
-    unit_price: $('pprice').value,
-    price_type: $('ptype').value,
-    source_name: $('psource').value,
-    source_url: $('purl').value,
-    observed_at: $('pdate').value
+    item_name: item,
+    specifications: $('pspec')?.value || '',
+    unit: $('punit')?.value || '',
+    unit_price: price,
+    price_type: $('ptype')?.value || '',
+    source_name: $('psource')?.value || '',
+    source_url: $('purl')?.value || '',
+    observed_at: $('pdate')?.value || ''
   };
 
-  try {
+  const button = $('savePrice');
+  button.disabled = true;
 
+  try {
     await api('/api/prices', {
       method: 'POST',
       body: JSON.stringify(body)
     });
 
-    alert('Price reference saved.');
-    loadPrices();
+    alert('Price reference saved successfully.');
 
-  } catch (e) {
-    alert(e.message);
+    await loadPrices();
+    await loadDashboard();
+
+  } catch (error) {
+    alert(error.message);
+
+  } finally {
+    button.disabled = false;
   }
 });
 
 $('loadPrices')?.addEventListener('click', loadPrices);
 
+/* ============================================================
+   LOAD PRICE REFERENCES
+   ============================================================ */
+
 async function loadPrices() {
+  const output = $('priceResults');
+
+  if (!output) return;
+
+  output.innerHTML =
+    '<p class="muted">Loading price references...</p>';
 
   try {
-
-    const r = await api(
+    const result = await api(
       '/api/prices?q=' +
       encodeURIComponent($('priceQuery')?.value || '')
     );
 
-    $('priceResults').innerHTML =
+    const records = Array.isArray(result.records)
+      ? result.records
+      : [];
 
-      (r.summary
-        ? `
-          <div class="metric">
-            <span>Records: <b>${r.summary.count}</b></span>
-            <span>Lowest: <b>${money(r.summary.low)}</b></span>
-            <span>Median: <b>${money(r.summary.median)}</b></span>
-            <span>Highest: <b>${money(r.summary.high)}</b></span>
-          </div>
-        `
-        : '<div class="empty">No saved comparable prices yet.</div>'
-      ) +
+    let html = '';
 
-      (r.records || []).map(p => `
-        <article class="price-card">
+    if (result.summary) {
+      html += `
+        <div class="metric">
+          <span>
+            Records:
+            <b>${esc(result.summary.count)}</b>
+          </span>
 
-          <b>${esc(p.item_name)}</b>
-          —
-          <span class="amount">${money(p.unit_price)}</span>
-          /
-          ${esc(p.unit || 'unit')}
+          <span>
+            Lowest:
+            <b>${money(result.summary.low)}</b>
+          </span>
 
-          <div class="meta">
-            ${esc(p.specifications || '')}
-            ·
-            ${esc(p.price_type || '')}
-            ·
-            ${esc(p.source_name || 'Source not stated')}
-            ·
-            ${esc(p.observed_at || '')}
-          </div>
+          <span>
+            Median:
+            <b>${money(result.summary.median)}</b>
+          </span>
 
-          ${p.source_url
-            ? `<a target="_blank" rel="noopener noreferrer" href="${safeUrl(p.source_url)}">Evidence source ↗</a>`
-            : ''}
+          <span>
+            Highest:
+            <b>${money(result.summary.high)}</b>
+          </span>
+        </div>
+      `;
+    } else {
+      html +=
+        '<div class="empty">No saved comparable prices yet.</div>';
+    }
 
-        </article>
-      `).join('') +
+    html += records.map(price => `
+      <article class="price-card">
 
-      `<p class="notice">${esc(r.note || '')}</p>`;
+        <b>${esc(price.item_name)}</b>
+        —
+        <span class="amount">
+          ${money(price.unit_price)}
+        </span>
+        /
+        ${esc(price.unit || 'unit')}
 
-  } catch (e) {
+        <div class="meta">
+          ${esc(price.specifications || '')}
+          ·
+          ${esc(price.price_type || '')}
+          ·
+          ${esc(price.source_name || 'Source not stated')}
+          ·
+          ${esc(price.observed_at || '')}
+        </div>
 
-    $('priceResults').innerHTML =
-      `<p class="notice">${esc(e.message)}</p>`;
+        ${price.source_url ? `
+          <a
+            target="_blank"
+            rel="noopener noreferrer"
+            href="${safeUrl(price.source_url)}">
+            Evidence source ↗
+          </a>
+        ` : ''}
 
+      </article>
+    `).join('');
+
+    html += `
+      <p class="notice">${esc(result.note || '')}</p>
+    `;
+
+    output.innerHTML = html;
+
+  } catch (error) {
+    output.innerHTML =
+      `<p class="notice">${esc(error.message)}</p>`;
   }
 }
 
@@ -573,90 +1033,76 @@ async function loadPrices() {
    ============================================================ */
 
 async function loadDashboard() {
-
   try {
-
-    const h = await api('/api/health');
+    const health = await api('/api/health');
 
     if ($('dbStatus')) {
-      $('dbStatus').textContent = h.database
+      $('dbStatus').textContent = health.database
         ? '✓ Database connected'
         : '! Database not configured';
     }
 
   } catch {
-
     if ($('dbStatus')) {
       $('dbStatus').textContent =
         '! Server status unavailable';
     }
-
   }
 
   try {
-
-    const s = await api('/api/suppliers');
+    const suppliers = await api('/api/suppliers');
 
     if ($('supplierCount')) {
       $('supplierCount').textContent =
-        s.length.toLocaleString();
+        suppliers.length.toLocaleString();
     }
 
   } catch {
-
     if ($('supplierCount')) {
       $('supplierCount').textContent = '—';
     }
-
   }
 
   try {
-
-    const a = await api('/api/awards');
+    const awards = await api('/api/awards');
 
     if ($('awardCount')) {
       $('awardCount').textContent =
-        a.length.toLocaleString();
+        awards.length.toLocaleString();
     }
 
   } catch {
-
     if ($('awardCount')) {
       $('awardCount').textContent = '—';
     }
-
   }
 
   try {
-
-    const p = await api('/api/prices');
+    const prices = await api('/api/prices');
 
     if ($('priceCount')) {
       $('priceCount').textContent =
-        (p.records || []).length.toLocaleString();
+        (prices.records || []).length.toLocaleString();
     }
 
   } catch {
-
     if ($('priceCount')) {
       $('priceCount').textContent = '—';
     }
-
   }
 }
 
 /* ============================================================
-   EXPORT AWARD SEARCH RESULTS
+   EXPORT AWARD SEARCH RESULTS TO CSV
    ============================================================ */
 
 $('exportResults')?.addEventListener('click', () => {
-
   if (!currentAwards.length) {
     alert('Search for award records first.');
     return;
   }
 
-  const cols = [
+  const columns = [
     'awardee_name',
     'project_title',
     'procuring_entity',
@@ -667,14 +1113,13 @@ $('exportResults')?.addEventListener('click', () => {
   ];
 
   const csv = [
-    cols.join(','),
+    columns.join(','),
 
-    ...currentAwards.map(a =>
-      cols.map(k =>
-        '"' + String(a[k] ?? '').replace(/"/g, '""') + '"'
+    ...currentAwards.map(award =>
+      columns.map(key =>
+        '"' + String(award[key] ?? '').replace(/"/g, '""') + '"'
       ).join(',')
     )
-
   ].join('\n');
 
   const blob = new Blob(
@@ -683,14 +1128,14 @@ $('exportResults')?.addEventListener('click', () => {
   );
 
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const link = document.createElement('a');
 
-  a.href = url;
-  a.download = 'supplier-pulse-award-results.csv';
+  link.href = url;
+  link.download = 'supplier-pulse-award-results.csv';
 
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 
   URL.revokeObjectURL(url);
 });
@@ -699,8 +1144,15 @@ $('exportResults')?.addEventListener('click', () => {
    INITIALIZATION
    ============================================================ */
 
+// Set the default date for new price references.
 if ($('pdate')) {
   $('pdate').value = new Date().toISOString().slice(0, 10);
 }
 
+// Initialize dashboard statistics.
 loadDashboard();
+
+// Expose tab function for compatibility with other page controls.
+window.showTab = showTab;
+
+console.log('Cyxhunter Supplier Pulse 2.6.4 initialized.');
