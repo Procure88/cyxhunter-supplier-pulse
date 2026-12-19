@@ -2,7 +2,7 @@
 /* ============================================================
    CYXHUNTER SUPPLIER PULSE
    Frontend Application Script
-   Version: 2.6.5
+   Version: 2.6.6
    Compatible with existing 2.6.x HTML and API routes
 
    FIX:
@@ -10,6 +10,8 @@
    - Correct content selectors: .tab-panel
    - Supports Supplier Discovery, Supplier Pool and Prices
    - Fixes awardee transfer to Supplier Pool
+   - Fixes Supplier Pool container selector
+   - Fixes Dashboard Overview statistics display
    - Preserves existing API routes and database workflows
    ============================================================ */
 
@@ -662,7 +664,8 @@ $('cancelEdit')?.addEventListener('click', clearSupplierForm);
    ============================================================ */
 
 function renderSuppliers(suppliers) {
-  const target = $('supplierList') ||
+  const target = $('poolList') ||
+    $('supplierList') ||
     $('suppliersList') ||
     $('supplierRecords');
 
@@ -717,7 +720,8 @@ function renderSuppliers(suppliers) {
 }
 
 async function loadPool() {
-  const target = $('supplierList') ||
+  const target = $('poolList') ||
+    $('supplierList') ||
     $('suppliersList') ||
     $('supplierRecords');
 
@@ -926,14 +930,43 @@ async function loadDashboard() {
   try {
     const result = await api('/api/dashboard');
 
-    setText('totalSuppliers', result.supplier_count ?? 0);
-    setText('totalAwards', result.award_count ?? 0);
-    setText('totalPrices', result.price_count ?? 0);
-    setText('totalContractValue', money(result.recorded_contract_value));
+    const supplierCount = Number(result.supplier_count ?? 0);
+    const awardCount = Number(result.award_count ?? 0);
+    const priceCount = Number(result.price_count ?? 0);
+    const contractValue = money(result.recorded_contract_value);
 
-    setText('supplierCount', result.supplier_count ?? 0);
-    setText('awardCount', result.award_count ?? 0);
-    setText('priceCount', result.price_count ?? 0);
+    setText('totalSuppliers', supplierCount);
+    setText('totalAwards', awardCount);
+    setText('totalPrices', priceCount);
+    setText('totalContractValue', contractValue);
+
+    setText('supplierCount', supplierCount);
+    setText('awardCount', awardCount);
+    setText('priceCount', priceCount);
+
+    // The 2.6.x page uses #dashboardStats as its dashboard container.
+    const dashboard = $('dashboardStats');
+    if (dashboard) {
+      dashboard.innerHTML = `
+        <div class="dashboard-stats">
+          <div class="stat-card">
+            <strong>${supplierCount.toLocaleString('en-PH')}</strong>
+            <span>Saved Suppliers</span>
+          </div>
+          <div class="stat-card">
+            <strong>${awardCount.toLocaleString('en-PH')}</strong>
+            <span>Government Awards</span>
+          </div>
+          <div class="stat-card">
+            <strong>${priceCount.toLocaleString('en-PH')}</strong>
+            <span>Price References</span>
+          </div>
+          <div class="stat-card">
+            <strong>${esc(contractValue)}</strong>
+            <span>Recorded Contract Value</span>
+          </div>
+        </div>`;
+    }
 
   } catch (error) {
     console.warn('Dashboard could not be loaded:', error.message);
@@ -1050,4 +1083,4 @@ refreshAdminStatus();
 // Expose tab function for compatibility with other page controls.
 window.showTab = showTab;
 
-console.log('Cyxhunter Supplier Pulse 2.6.5 initialized.');
+console.log('Cyxhunter Supplier Pulse 2.6.6 initialized.');
