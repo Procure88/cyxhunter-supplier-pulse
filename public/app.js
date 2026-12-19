@@ -1,8 +1,7 @@
 
 /* =========================================================
    CYXHUNTER SUPPLIER PULSE
-   Version 2.5.2 - Awardee Detail Display, Supplier Transfer
-   and Verification Records
+   Version 2.6.0 - Public Read Access and Protected Admin Writes
    Compatible with Version 2.5.1 index.html
    ========================================================= */
 
@@ -12,6 +11,18 @@ let currentAwards = [];
 let searches = 0;
 let onlineResults = [];
 let editingSupplierId = null;
+let adminMode = false;
+let adminCsrfToken = '';
+
+async function refreshAdminStatus() {
+  try { const s = await fetch('/api/admin/status').then(r => r.json()); adminMode = !!s.authenticated; adminCsrfToken = s.csrfToken || ''; } catch { adminMode = false; adminCsrfToken = ''; }
+  document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !adminMode));
+  document.querySelectorAll('.admin-login-only').forEach(el => el.classList.toggle('hidden', adminMode));
+  if ($('adminStatus')) $('adminStatus').textContent = adminMode ? 'Administrator signed in' : 'Public access — read only';
+  if ($('adminLogin')) $('adminLogin').classList.toggle('hidden', adminMode);
+  if ($('adminLogout')) $('adminLogout').classList.toggle('hidden', !adminMode);
+  if ($('adminLoginForm')) $('adminLoginForm').classList.toggle('hidden', adminMode);
+}
 
 /* -------------------------
    GENERAL UTILITIES
@@ -57,6 +68,7 @@ async function api(path, options = {}) {
       ...(options.body instanceof FormData
         ? {}
         : { 'Content-Type': 'application/json' }),
+      ...(adminCsrfToken && ['POST','PUT','PATCH','DELETE'].includes(String(options.method || 'GET').toUpperCase()) ? { 'X-CSRF-Token': adminCsrfToken } : {}),
       ...(options.headers || {})
     }
   });
@@ -77,6 +89,24 @@ async function api(path, options = {}) {
 
   return data;
 }
+
+
+/* ------------------------- ADMIN LOGIN ------------------------- */
+if ($('adminLogin')) $('adminLogin').onclick = () => $('adminLoginForm')?.classList.toggle('hidden');
+if ($('adminSubmit')) $('adminSubmit').onclick = async () => {
+  const password = $('adminPassword')?.value || '';
+  try {
+    const r = await fetch('/api/admin/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password}) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Login failed.');
+    adminCsrfToken = d.csrfToken || ''; adminMode = true; $('adminPassword').value = ''; await refreshAdminStatus();
+    alert('Administrator login successful.');
+    loadPool(); loadPrices();
+  } catch(e) { alert(e.message); }
+};
+if ($('adminLogout')) $('adminLogout').onclick = async () => {
+  try { await api('/api/admin/logout', {method:'POST'}); } catch(e) { alert(e.message); }
+  adminMode = false; adminCsrfToken = ''; await refreshAdminStatus(); loadPool(); loadPrices();
+};
 
 /* -------------------------
    TAB NAVIGATION
@@ -389,7 +419,7 @@ function renderAwardResults(result) {
         <div class="result-actions">
           ${supplier ? `
             <button type="button"
-                    class="smallbtn"
+                    class="smallbtn admin-only hidden"
                     data-save-award="${index}">
               Add awardee to supplier pool
             </button>
@@ -722,7 +752,7 @@ async function loadPool() {
           </a>
         ` : ''}
 
-        <p>
+        <p class="admin-only hidden">
           <button type="button"
                   class="smallbtn"
                   data-edit-supplier="${esc(supplier.id)}">
@@ -1072,4 +1102,4 @@ if ($('exportResults')) {
    INITIALIZE APPLICATION
 ------------------------- */
 
-loadDashboard();
+refreshAdminStatus().then(() => { loadDashboard(); loadPool(); loadPrices(); });

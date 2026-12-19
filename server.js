@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const multer = require('multer');
 const pdf = require('pdf-parse');
 const mammoth = require('mammoth');
@@ -9,8 +10,63 @@ const { createClient } = require('@supabase/supabase-js');
 const { searchAwardNotices, getAwardDetail } = require('./philgeps');
 
 const app = express();
+
+// Version 2.6 administrator authentication. No third-party auth service required.
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const SESSION_SECRET = process.env.SESSION_SECRET || '';
+const ADMIN_COOKIE = 'cyx_admin';
+const ADMIN_SESSION_SECONDS = 8 *  60 * 60;
+const loginAttempts = new Map();
+function safeEqual(a, b) {
+  const aa = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
+}
+function signSession(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+function readSession(req) {
+  const raw = String(req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(ADMIN_COOKIE + '='));
+  if (!raw || !SESSION_SECRET) return null;
+  const token = decodeURIComponent(raw.slice(ADMIN_COOKIE.length + 1));
+  const parts = token.split('.'); if (parts.length !== 2) return null;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(parts[0]).digest('base64url');
+  if (!safeEqual(parts[1], expected)) return null;
+  try { const p = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); return p.exp > Date.now() ? p : null; } catch { return null; }
+}
+function adminStatus(req) { const s = readSession(req); return s ? { authenticated: true, csrfToken: s.csrf } : { authenticated: false, csrfToken: null }; }
+function requireAdmin(req, res, next) {
+  const session = readSession(req);
+  if (!session) return res.status(401).json({ error: 'Administrator login required.' });
+  if (!safeEqual(req.get('x-csrf-token'), session.csrf)) return res.status(403).json({ error: 'Security token missing or expired. Please log in again.' });
+  next();
+}
+app.get('/api/admin/status', (req,res) => res.json(adminStatus(req)));
+app.post('/api/admin/login', (req,res) => {
+  if (!ADMIN_PASSWORD || !SESSION_SECRET) return res.status(503).json({ error: 'Administrator login is not configured. Set ADMIN_PASSWORD and SESSION_SECRET in Render.' });
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now(); const prior = loginAttempts.get(ip) || { count: 0, until: now };
+  if (prior.until > now && prior.count >= 8) return res.status(429).json({ error: 'Too many login attempts. Try again in 15 minutes.' });
+  if (prior.until <= now) { prior.count = 0; prior.until = now + 15 * 60 * 1000; }
+  if (!safeEqual(req.body.password, ADMIN_PASSWORD)) { prior.count++; loginAttempts.set(ip, prior); return res.status(401).json({ error: 'Incorrect administrator password.' }); }
+  loginAttempts.delete(ip);
+  const csrf = crypto.randomBytes(32).toString('base64url');
+  const token = signSession({ exp: now + ADMIN_SESSION_SECONDS * 1000, csrf });
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ADMIN_SESSION_SECONDS}${secure}`);
+  res.json({ authenticated: true, csrfToken: csrf, expiresIn: ADMIN_SESSION_SECONDS });
+});
+app.post('/api/admin/logout', requireAdmin, (req,res) => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+  res.json({ authenticated: false });
+});
+
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 app.use(express.json({ limit: '2mb' }));
+app.use((req,res,next) => { res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','strict-origin-when-cross-origin'); res.setHeader('X-Frame-Options','DENY'); next(); });
 app.use(express.static('public'));
 
 const supabase = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -47,7 +103,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.5.1', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.6.0', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
 
 // Dual-source monitoring. Each official source has an independent cache,
 // timestamp and in-flight check. A source failure never blocks the other source.
@@ -68,7 +124,7 @@ async function fetchOfficialHtml(url, label) {
       const response = await fetch(url, {
         method: 'GET', redirect: 'follow', signal: controller.signal,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.1)',
+          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.0)',
           'Accept': 'text/html,application/xhtml+xml'
         }
       });
@@ -425,6 +481,8 @@ app.get('/api/award-detail/:awardNumber', async (req,res) => {
 });
 
 app.post('/api/save-awards', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const rows = (req.body.awards || []).map(awardShape).filter(a => a.awardee_name && a.philgeps_award_id);
   if (!rows.length) return res.status(400).json({error:'No identifiable PhilGEPS award records to save.'});
@@ -552,6 +610,8 @@ app.get('/api/suppliers', async (req,res) => {
   res.json(data);
 });
 app.post('/api/suppliers', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const b = req.body;
   if (!clean(b.business_name)) return res.status(400).json({error:'Business name is required.'});
@@ -576,6 +636,8 @@ app.get('/api/suppliers/:id', async (req,res) => {
 });
 
 app.put('/api/suppliers/:id', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const b = req.body || {};
   if (!clean(b.business_name)) return res.status(400).json({error:'Business name is required.'});
@@ -593,12 +655,16 @@ app.put('/api/suppliers/:id', async (req,res) => {
 });
 
 app.delete('/api/suppliers/:id', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const { error } = await supabase.from('suppliers').delete().eq('id', req.params.id);
   if (error) return res.status(500).json({error:error.message});
   res.json({deleted:true});
 });
 app.post('/api/prices', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const b=req.body;
   if (!clean(b.item_name) || !(Number(b.unit_price)>0)) return res.status(400).json({error:'Item name and positive unit price are required.'});
@@ -849,41 +915,9 @@ app.post('/api/price-search',async(req,res)=>{
   const adjustedMedian=adjusted.length?(adjusted.length%2?adjusted[(adjusted.length-1)/2]:(adjusted[adjusted.length/2-1]+adjusted[adjusted.length/2])/2):null;
   const resultsWithEstimate=results.map(result=>({...result,adjustment_rate:0.20,adjustment_amount_php:Number.isFinite(result.php_price)?Number((result.php_price*0.20).toFixed(2)):null,final_estimated_price_php:Number.isFinite(result.php_price)?Number((result.php_price*1.20).toFixed(2)):null}));
 
-  // Version 2.4.2: automatically save every extracted listing with a PHP-equivalent
-  // price. Keep the captured amount (not the 20% estimate) in price_references.
-  // Foreign-currency and verification provenance are retained in the notes field.
-  const autoSave={enabled:true,attempted:0,saved:0,duplicates:0,skipped_unconverted:0,errors:[]};
-  if(supabase){
-    for(const result of resultsWithEstimate){
-      if(!(Number.isFinite(result.php_price)&&result.php_price>0)){autoSave.skipped_unconverted++;continue;}
-      autoSave.attempted++;
-      const itemName=clean(result.item_name||item).slice(0,180);
-      const sourceUrl=priceSafeUrl(result.source_url)||null;
-      const unitPrice=Number(result.php_price.toFixed(2));
-      try{
-        let existingQuery=supabase.from('price_references').select('id').eq('item_name',itemName).eq('unit_price',unitPrice).limit(1);
-        if(sourceUrl)existingQuery=existingQuery.eq('source_url',sourceUrl);
-        else existingQuery=existingQuery.is('source_url',null);
-        const {data:existing,error:lookupError}=await existingQuery;
-        if(lookupError)throw lookupError;
-        if(existing&&existing.length){autoSave.duplicates++;continue;}
-        const provenance=[
-          'Automatically captured by Automatically captured by Cyxhunter Supplier Pulse v2.5.0.',
-          'Original displayed price: '+result.original_price+' '+result.original_currency+'.',
-          result.exchange_rate!=null?'PHP conversion: '+result.exchange_rate+' ('+result.exchange_rate_source+', '+(result.exchange_rate_date||'date unavailable')+').':'',
-          'Evidence: '+(result.evidence_type||'Public product listing')+'.',
-          'Verification: '+(result.verification_status||'Unverified listing — review source before use')+'.',
-          'Source region: '+(result.source_region||'Not stated')+'.',
-          '20% adjustment is estimate-only and is not included in the saved unit price.'
-        ].filter(Boolean).join(' ');
-        const row={item_name:itemName,specifications:specifications||null,unit:unit||null,unit_price:unitPrice,price_type:'Online retail price',source_name:clean(result.seller||result.source_name||'Public website').slice(0,180),source_url:sourceUrl,observed_at:new Date(result.observed_at||Date.now()).toISOString().slice(0,10),notes:provenance};
-        const {error:insertError}=await supabase.from('price_references').insert(row);
-        if(insertError)throw insertError;
-        autoSave.saved++;
-      }catch(e){autoSave.errors.push(String(e.message||e).slice(0,240));}
-    }
-  }else{autoSave.errors.push('Database is not configured; extracted prices were not saved.');}
-  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Every extracted PHP-equivalent listing is automatically saved as an unverified online retail price; repeated identical source/item/price records are skipped. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
+  // Public price search is read-only in v2.6.0. Saving a selected price is a separate admin-only action.
+  const autoSave={enabled:false,attempted:0,saved:0,duplicates:0,skipped_unconverted:0,errors:[]};
+  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Public price searches do not write to the database. Administrators may save selected price references separately after reviewing the evidence. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
 });
 
 const port=process.env.PORT||3000;

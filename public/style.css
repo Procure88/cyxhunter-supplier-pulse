@@ -434,3 +434,6 @@ footer strong {
     padding: 15px;
   }
 }
+
+/* Version 2.6 administrator visibility */
+.admin-panel{margin-bottom:16px}.admin-only.hidden,.hidden{display:none!important}

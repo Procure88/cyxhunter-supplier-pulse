@@ -45,7 +45,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.5.1</span>
+    <span class="pill">VERSION 2.6.0</span>
   </div>
   <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
     <span class="status-dot" aria-hidden="true"></span>
@@ -76,7 +76,20 @@
     </div>
   </section>
 
-  <nav class="tabs">
+  <section class="panel admin-panel">
+  <div class="row" style="align-items:center;justify-content:space-between;gap:12px">
+    <div><b>Administrator access</b><div id="adminStatus" class="small muted">Checking access...</div></div>
+    <div class="row"><button type="button" class="btn secondary" id="adminLogin">Admin Login</button><button type="button" class="btn secondary hidden" id="adminLogout">Log out</button></div>
+  </div>
+  <div id="adminLoginForm" class="hidden form-group" style="margin-top:12px">
+    <label for="adminPassword">Administrator password</label>
+    <input type="password" id="adminPassword" autocomplete="current-password" placeholder="Enter administrator password">
+    <button type="button" class="btn" id="adminSubmit">Sign in</button>
+    <p class="small muted">Public visitors can search and view records. Only an authenticated administrator can change saved records.</p>
+  </div>
+</section>
+
+<nav class="tabs">
     <button class="tab active" data-tab="discover">Supplier Discovery</button>
     <button class="tab" data-tab="pool">Supplier Pool</button>
     <button class="tab" data-tab="prices">Price References</button>
@@ -168,8 +181,8 @@
       before being treated as verified information.
     </div>
 
-    <div class="form-section">
-      <h3>Supplier Information</h3>
+    <div class="form-section admin-only hidden">
+      <h3>Supplier Information (Administrator)</h3>
 
       <div class="form-group">
         <label for="sname">Business / Supplier Name *</label>
@@ -265,8 +278,8 @@
 
     <div id="editMode" class="small muted"></div>
     <div class="row">
-      <button type="button" class="btn" id="saveSupplier">Save Supplier</button>
-      <button type="button" class="btn secondary hidden" id="cancelEdit">Cancel Edit</button>
+      <button type="button" class="btn admin-only hidden" id="saveSupplier">Save Supplier</button>
+      <button type="button" class="btn secondary admin-only hidden" id="cancelEdit">Cancel Edit</button>
     </div>
 
     <div class="divider"></div>
@@ -305,7 +318,7 @@
     <div class="form-section">
       <h3>Online Market Price Search</h3>
       <p class="small muted">
-        Search publicly accessible Philippine and international product listings. Extracted PHP-equivalent prices are automatically saved to your Price Reference Database. Foreign prices are converted when a published reference rate is available. Final estimates add a transparent 20% adjustment; original captured prices are saved unchanged.
+        Search publicly accessible Philippine and international product listings. Search results are read-only. Administrators may manually save selected and reviewed price references. Foreign prices are converted when a published reference rate is available. Final estimates add a transparent 20% adjustment; original captured prices are saved unchanged.
         No paid search API subscription is required.
       </p>
 
@@ -344,8 +357,8 @@
     <div class="divider"></div>
 
     <!-- MANUAL PRICE REFERENCE -->
-    <div class="form-section">
-      <h3>Add Price Reference</h3>
+    <div class="form-section admin-only hidden">
+      <h3>Add Price Reference (Administrator)</h3>
 
       <div class="form-group">
         <label for="pitem">Item / Product Name *</label>
@@ -398,7 +411,7 @@
         <input type="date" id="pdate">
       </div>
 
-      <button type="button" class="btn" id="savePrice">Save Price Reference</button>
+      <button type="button" class="btn admin-only hidden" id="savePrice">Save Price Reference</button>
     </div>
 
     <div class="divider"></div>
@@ -430,7 +443,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.5.1 — Dual Official PhilGEPS Source Monitoring</p>
+    <p>Version 2.6.0 — Public Search / Protected Administrator Database</p>
   </footer>
 </main>
 
@@ -528,8 +541,7 @@
 
       const summary = data.summary || {};
       const adjustedSummary = data.adjusted_summary || {};
-      const autoSave = data.auto_save || {};
-      const autoSaveHtml = `<div class="notice"><b>Automatic database saving:</b> ${Number(autoSave.saved || 0)} saved · ${Number(autoSave.duplicates || 0)} duplicates skipped · ${Number(autoSave.skipped_unconverted || 0)} foreign prices not saved because PHP conversion was unavailable.${(autoSave.errors || []).length ? `<br><b>Save warnings:</b> ${autoSave.errors.map(escapeHtml).join('; ')}` : ''}</div>`;
+      const autoSaveHtml = `<div class="notice"><b>Read-only public search:</b> Results are not automatically saved. Review evidence before an administrator adds a price reference.</div>`;
       const shopping = data.google_shopping_fallback || {};
       const shoppingUrl = safeLink(shopping.url);
       const warningHtml = (data.warnings || []).length
@@ -579,7 +591,7 @@
             <div class="meta">${escapeHtml(evidence)}${fxNote}</div>
             <div class="meta">Status: ${escapeHtml(status)} · Region: ${escapeHtml(result.source_region || 'Not stated')}</div>
             ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
-            ${hasPhpPrice && price != null && Number(price) > 0 ? '<div class="meta"><b>Automatically processed for Price Reference Database.</b> Original market price retained; 20% adjustment is estimate-only.</div>' : '<div class="meta">Not saved: PHP conversion unavailable. Original foreign price remains visible above.</div>'}
+            ${hasPhpPrice && price != null && Number(price) > 0 ? '<div class="meta"><b>Available for administrator review; not saved automatically.</b> Original market price retained; 20% adjustment is estimate-only.</div>' : '<div class="meta">Not saved: PHP conversion unavailable. Original foreign price remains visible above.</div>'}
           </article>`;
       }).join('');
 
