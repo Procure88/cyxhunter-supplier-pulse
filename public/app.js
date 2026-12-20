@@ -961,13 +961,16 @@ function contactRows() {
   if (!contactSearchData) return [];
   const c = contactSearchData.candidates || {};
   const rows = [];
-  const add = (field, values) => (values || []).forEach(value => rows.push({field, value, status:'Unverified'}));
-  add('Business email', c.emails);
-  add('Telephone', c.telephone?.length ? c.telephone : (c.phones || []).filter(v => !/^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,''))));
-  add('Mobile', c.mobile?.length ? c.mobile : (c.phones || []).filter(v => /^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,''))));
-  add('Office address', c.addresses);
-  add('Website', c.websites);
-  add('Contact person', c.contact_people);
+  const add = (field, values, details) => {
+    const list = details?.length ? details : (values || []).map(value => ({value, source:null}));
+    list.forEach(item => rows.push({field, value:item.value, source:item.source || null, status:'Unverified'}));
+  };
+  add('Business email', c.emails, c.email_details);
+  add('Telephone', c.telephone?.length ? c.telephone : (c.phones || []).filter(v => !/^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,''))), c.telephone_details);
+  add('Mobile', c.mobile?.length ? c.mobile : (c.phones || []).filter(v => /^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,''))), c.mobile_details);
+  add('Office address', c.addresses, c.address_details);
+  add('Website', c.websites, c.website_details);
+  add('Contact person', c.contact_people, c.contact_person_details);
   return rows;
 }
 
@@ -976,12 +979,12 @@ function renderContactResults() {
   if (!target || !contactSearchData) return;
   const rows = contactRows();
   const sources = contactSearchData.sources || [];
-  const fieldHtml = rows.length ? rows.map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td><span class="small">${r.status}</span></td></tr>`).join('') : '<tr><td colspan="3">No contact candidates found. Try Search Again later or check the saved supplier name.</td></tr>';
+  const fieldHtml = rows.length ? rows.map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td>${r.source?.url ? `<a href="${esc(safeUrl(r.source.url))}" target="_blank" rel="noopener noreferrer">${esc(r.source.title || new URL(r.source.url).hostname)}</a>` : '<span class="muted">Source not attached to extracted value</span>'}</td><td><span class="small">${r.status}</span></td></tr>`).join('') : '<tr><td colspan="4">No contact candidates found. Try Search Again later or check the saved supplier name.</td></tr>';
   const sourceHtml = sources.length ? sources.map((s,i) => `<li><a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.title || 'Public source ' + (i+1))}</a> <span class="small muted">(${esc(s.source_type || 'Public source')})</span></li>`).join('') : '<li>No source links returned.</li>';
   const warnings = (contactSearchData.warnings || []).map(x => `<li>${esc(x)}</li>`).join('');
   target.innerHTML = `<h4>Discovered Contact Details — ${esc(contactSearchData.supplier_name)}</h4>
     <p class="small muted">Retrieved ${esc(formatDate(contactSearchData.retrieved_at))}. Every candidate remains UNVERIFIED.</p>
-    <div class="table-wrap"><table><thead><tr><th>Field</th><th>Candidate value</th><th>Match status</th></tr></thead><tbody>${fieldHtml}</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Field</th><th>Candidate value</th><th>Source website</th><th>Match status</th></tr></thead><tbody>${fieldHtml}</tbody></table></div>
     <h4>Source Links (${sources.length})</h4><ol>${sourceHtml}</ol>
     ${warnings ? `<h4>Search warnings</h4><ul>${warnings}</ul>` : ''}
     <p class="small muted">PhilGEPS records opened: ${Number(contactSearchData.source_summary?.philgeps_notices_opened || 0)}; public results: ${Number(contactSearchData.source_summary?.public_web_results || 0)}.</p>
@@ -1042,7 +1045,7 @@ function renderContactCopyWindow() {
   const rows = contactRows();
   const sources = contactSearchData.sources || [];
   const sourceLinks = sources.slice(0, 5).map((s, i) => `<li><a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.title || `Source ${i+1}`)}</a></li>`).join('');
-  const rowsHtml = rows.map((r, i) => `<div style="padding:8px 0;border-top:1px solid #e5e7eb"><div style="font-weight:700;margin-bottom:4px">${esc(r.field)} <span style="font-weight:400;color:#a16207">· Unverified</span></div><div style="overflow-wrap:anywhere;margin-bottom:6px">${esc(r.value)}</div><button type="button" class="btn secondary" data-copy-contact-index="${i}" style="padding:5px 9px;font-size:12px">Copy value</button></div>`).join('');
+  const rowsHtml = rows.map((r, i) => `<div style="padding:8px 0;border-top:1px solid #e5e7eb"><div style="font-weight:700;margin-bottom:4px">${esc(r.field)} <span style="font-weight:400;color:#a16207">· Unverified</span></div><div style="overflow-wrap:anywhere;margin-bottom:6px">${esc(r.value)}</div>${r.source?.url ? `<div style="font-size:11px;margin-bottom:6px"><a href="${esc(safeUrl(r.source.url))}" target="_blank" rel="noopener noreferrer">Source: ${esc(r.source.title || r.source.url)}</a></div>` : '<div style="font-size:11px;color:#64748b;margin-bottom:6px">Source not directly associated</div>'}<button type="button" class="btn secondary" data-copy-contact-index="${i}" style="padding:5px 9px;font-size:12px">Copy value</button></div>`).join('');
   panel.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong style="font-size:14px">Contact Search Results</strong><button type="button" id="closeContactCopyWindow" aria-label="Close" style="border:0;background:transparent;font-size:20px;cursor:pointer">×</button></div><p style="margin:6px 0;color:#64748b;font-size:12px">${esc(contactSearchData.supplier_name)} · ${rows.length} candidate(s)</p><p style="margin:6px 0 10px;color:#92400e;font-size:12px">Unverified results. Check the source before updating the saved record.</p>${rows.length ? rowsHtml : '<p>No contact candidates are available to copy.</p>'}<div style="border-top:1px solid #e5e7eb;padding-top:8px;margin-top:8px"><strong>Source links</strong><ol style="padding-left:20px">${sourceLinks || '<li>No source links returned.</li>'}</ol></div>`;
   panel.style.display = 'block';
   panel.querySelector('#closeContactCopyWindow')?.addEventListener('click', closeContactCopyWindow);
@@ -1110,7 +1113,7 @@ function downloadContactCsv() {
   if (!contactSearchData) return;
   const rows = [['Supplier','Field','Candidate value','Match status','Retrieved at','Source URL']];
   const sources = contactSearchData.sources || [];
-  contactRows().forEach((r,i) => rows.push([contactSearchData.supplier_name,r.field,r.value,'Unverified',contactSearchData.retrieved_at,sources[i]?.url || sources[0]?.url || '']));
+  contactRows().forEach(r => rows.push([contactSearchData.supplier_name,r.field,r.value,'Unverified',contactSearchData.retrieved_at,r.source?.url || '']));
   const csv = rows.map(row => row.map(v => '"' + String(v ?? '').replace(/"/g,'""') + '"').join(',')).join('\r\n');
   const blob = new Blob(['\ufeff' + csv], {type:'text/csv;charset=utf-8'});
   const url = URL.createObjectURL(blob);
@@ -1119,11 +1122,11 @@ function downloadContactCsv() {
 
 function printContactReport() {
   if (!contactSearchData) return;
-  const rows = contactRows().map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td>Unverified</td></tr>`).join('');
+  const rows = contactRows().map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td>${r.source?.url ? `<a href="${esc(safeUrl(r.source.url))}">${esc(r.source.title || r.source.url)}</a>` : 'Not directly associated'}</td><td>Unverified</td></tr>`).join('');
   const sources = (contactSearchData.sources || []).map(s => `<li><a href="${esc(safeUrl(s.url))}">${esc(s.title || s.url)}</a></li>`).join('');
   const w = window.open('', '_blank');
   if (!w) { notify('Allow pop-ups to open the printable report.', 'warning'); return; }
-  w.document.write(`<!doctype html><html><head><title>Supplier Contact Search Report</title><style>body{font:14px Arial;padding:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}h1{font-size:20px}</style></head><body><h1>Supplier Contact Search Report</h1><p><b>Supplier:</b> ${esc(contactSearchData.supplier_name)}</p><p><b>Retrieved:</b> ${esc(contactSearchData.retrieved_at)}</p><p>Searches used the saved supplier business name only. All discovered details are unverified candidates.</p><table><tr><th>Field</th><th>Candidate value</th><th>Status</th></tr>${rows}</table><h2>Sources</h2><ul>${sources}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.write(`<!doctype html><html><head><title>Supplier Contact Search Report</title><style>body{font:14px Arial;padding:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}h1{font-size:20px}</style></head><body><h1>Supplier Contact Search Report</h1><p><b>Supplier:</b> ${esc(contactSearchData.supplier_name)}</p><p><b>Retrieved:</b> ${esc(contactSearchData.retrieved_at)}</p><p>Searches used the saved supplier business name only. All discovered details are unverified candidates.</p><table><tr><th>Field</th><th>Candidate value</th><th>Source website</th><th>Status</th></tr>${rows}</table><h2>Sources</h2><ul>${sources}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 }
 
