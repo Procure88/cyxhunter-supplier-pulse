@@ -2,7 +2,7 @@
 /* ============================================================
    CYXHUNTER SUPPLIER PULSE
    Frontend Application Script
-   Version: 2.6.8
+   Version: 2.6.21
    Compatible with existing 2.6.x HTML and API routes
 
    FIX:
