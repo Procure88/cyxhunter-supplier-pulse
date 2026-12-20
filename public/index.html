@@ -38,6 +38,7 @@
 </head>
 <body>
 <header>
+  <div class="cyx-brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="eyebrow">PHILIPPINE GOVERNMENT PROCUREMENT INTELLIGENCE</div>
   <h1>CYXHUNTER SUPPLIER PULSE</h1>
   <p>Discover suppliers, review government project history, build a supplier database, and monitor market prices.</p>
@@ -45,7 +46,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.5.1</span>
+    <span class="pill">VERSION 2.6.23</span>
   </div>
   <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
     <span class="status-dot" aria-hidden="true"></span>
@@ -67,6 +68,18 @@
 </header>
 
 <main class="wrap">
+  <section class="daily-inspiration" aria-labelledby="dailyVerseHeading">
+    <div class="daily-inspiration-mark" aria-hidden="true">✦</div>
+    <div class="daily-inspiration-content">
+      <div class="daily-inspiration-kicker">A MOMENT IN GOD'S WORD · KING JAMES VERSION</div>
+      <h2 id="dailyVerseHeading">Daily Bible Inspiration</h2>
+      <blockquote id="dailyBibleVerse">“This is the day which the LORD hath made; we will rejoice and be glad in it.”</blockquote>
+      <div class="daily-verse-reference" id="dailyBibleReference">Psalm 118:24 · KJV</div>
+      <p id="dailyBibleMessage">May God guide your decisions, strengthen your heart, and bless the work of your hands today.</p>
+    </div>
+    <button type="button" class="daily-verse-button" id="newBibleVerse">New Verse <span aria-hidden="true">↻</span></button>
+  </section>
+
   <section class="panel dashboard-panel">
     <div class="tag">DATABASE OVERVIEW</div>
     <h2>Procurement Intelligence Dashboard</h2>
@@ -76,7 +89,20 @@
     </div>
   </section>
 
-  <nav class="tabs">
+  <section class="panel admin-panel">
+  <div class="row" style="align-items:center;justify-content:space-between;gap:12px">
+    <div><b>Administrator access</b><div id="adminStatus" class="small muted">Checking access...</div></div>
+    <div class="row"><button type="button" class="btn secondary" id="adminLogin">Admin Login</button><button type="button" class="btn secondary hidden" id="adminLogout">Log out</button></div>
+  </div>
+  <div id="adminLoginForm" class="hidden form-group" style="margin-top:12px">
+    <label for="adminPassword">Administrator password</label>
+    <input type="password" id="adminPassword" autocomplete="current-password" placeholder="Enter administrator password">
+    <button type="button" class="btn" id="adminSubmit">Sign in</button>
+    <p class="small muted">Public visitors can search and view records. Only an authenticated administrator can change saved records.</p>
+  </div>
+</section>
+
+<nav class="tabs">
     <button class="tab active" data-tab="discover">Supplier Discovery</button>
     <button class="tab" data-tab="pool">Supplier Pool</button>
     <button class="tab" data-tab="prices">Price References</button>
@@ -96,50 +122,54 @@
       A missing result does not prove that a supplier has no government project history.
     </div>
 
-    <div class="form-group">
-      <label for="file">Upload item specifications or procurement documents</label>
-      <input type="file" id="file"
-        accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff">
-      <div class="small muted" id="filemsg">No file selected</div>
-      <button type="button" class="btn secondary" id="extract">
-        Extract Document Text
-      </button>
-      <p class="small muted">
-        Supported formats: PDF, DOCX, XLSX, XLS, TXT, CSV, PNG, JPG and WEBP.
-      </p>
-    </div>
+    <h3 class="discovery-heading">Search PhilGEPS Award Notices</h3>
+    <div class="discovery-grid">
+      <div class="discovery-column discovery-left">
+        <div class="form-group">
+          <label for="file">Upload item specifications or procurement documents</label>
+          <input type="file" id="file"
+            accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff">
+          <div class="small muted" id="filemsg">No file selected</div>
+          <button type="button" class="btn secondary" id="extract">
+            Extract Document Text
+          </button>
+          <p class="small muted">
+            Supported formats: PDF, DOCX, XLSX, XLS, TXT, CSV, PNG, JPG and WEBP.
+          </p>
+        </div>
 
-    <div class="divider"></div>
-    <h3>Search PhilGEPS Award Notices</h3>
+        <div class="form-group">
+          <label for="supplierName">Supplier Name (Optional)</label>
+          <input type="text" id="supplierName"
+            placeholder="Enter supplier or business name">
+          <p class="small muted">
+            Search a specific company's government award history.
+            You may search by item, supplier name, or both.
+          </p>
+        </div>
 
-    <div class="form-group">
-      <label for="query">Item / Product Keywords</label>
-      <input type="text" id="query"
-        placeholder="Example: laptop, printer, air conditioning unit, office furniture">
-      <p class="small muted">Enter the product, item, equipment or service you want to find.</p>
-    </div>
+        <div class="row search-actions">
+          <button type="button" class="btn" id="search">Search Government Awards</button>
+          <a class="btn secondary" id="externalSearch"
+            href="https://www.google.com/search?q=Philippines+government+supplier"
+            target="_blank" rel="noopener noreferrer">Search Public Web</a>
+        </div>
+      </div>
 
-    <div class="form-group">
-      <label for="supplierName">Supplier Name (Optional)</label>
-      <input type="text" id="supplierName"
-        placeholder="Enter supplier or business name">
-      <p class="small muted">
-        Search a specific company's government award history.
-        You may search by item, supplier name, or both.
-      </p>
-    </div>
+      <div class="discovery-column discovery-right">
+        <div class="form-group">
+          <label for="query">Item / Product Keywords</label>
+          <input type="text" id="query"
+            placeholder="Example: laptop, printer, air conditioning unit, office furniture">
+          <p class="small muted">Enter the product, item, equipment or service you want to find.</p>
+        </div>
 
-    <div class="form-group">
-      <label for="specs">Item Specifications / Additional Details</label>
-      <textarea id="specs" rows="5"
-        placeholder="Paste or review the extracted technical specifications here."></textarea>
-    </div>
-
-    <div class="row search-actions">
-      <button type="button" class="btn" id="search">Search Government Awards</button>
-      <a class="btn secondary" id="externalSearch"
-        href="https://www.google.com/search?q=Philippines+government+supplier"
-        target="_blank" rel="noopener noreferrer">Search Public Web</a>
+        <div class="form-group">
+          <label for="specs">Item Specifications / Additional Details</label>
+          <textarea id="specs" rows="5"
+            placeholder="Paste or review the extracted technical specifications here."></textarea>
+        </div>
+      </div>
     </div>
 
     <div id="results" class="results-area">
@@ -168,8 +198,8 @@
       before being treated as verified information.
     </div>
 
-    <div class="form-section">
-      <h3>Supplier Information</h3>
+    <div class="form-section admin-only hidden">
+      <h3>Supplier Information (Administrator)</h3>
 
       <div class="form-group">
         <label for="sname">Business / Supplier Name *</label>
@@ -210,8 +240,8 @@
       </div>
 
       <div class="form-group">
-        <label for="ssource">Contact Information Source URL</label>
-        <input type="url" id="ssource"
+        <label for="scontactsource">Contact Information Source URL</label>
+        <input type="url" id="scontactsource"
           placeholder="Link to official website, directory or source">
       </div>
     </div>
@@ -265,11 +295,36 @@
 
     <div id="editMode" class="small muted"></div>
     <div class="row">
-      <button type="button" class="btn" id="saveSupplier">Save Supplier</button>
-      <button type="button" class="btn secondary hidden" id="cancelEdit">Cancel Edit</button>
+      <button type="button" class="btn admin-only hidden" id="saveSupplier">Save Supplier</button>
+      <button type="button" class="btn secondary admin-only hidden" id="cancelEdit">Cancel Edit</button>
     </div>
 
     <div class="divider"></div>
+
+    <section class="panel" id="autoContactSearch" style="margin:20px 0;padding:18px;border:1px solid #d7dde5;border-radius:12px">
+      <div class="tag">SUPPLIER POOL TOOL</div>
+      <h3>Auto Contact Search</h3>
+      <p class="small muted">Search public sources and official PhilGEPS Award Notices using a saved supplier or a manually encoded business name. Results are unverified until reviewed.</p>
+      <div class="form-group">
+        <label for="contactSupplierSelect">Select Saved Supplier</label>
+        <select id="contactSupplierSelect"><option value="">Loading suppliers...</option></select>
+      </div>
+      <div class="form-group"><label for="contactSupplierName">Or encode supplier / business name</label><input type="text" id="contactSupplierName" maxlength="160" placeholder="Enter supplier's registered business name"></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn" id="runContactSearch">Search Now</button>
+        <button type="button" class="btn secondary" id="repeatContactSearch" disabled>Search Again</button>
+        <button type="button" class="btn secondary" id="downloadContactCsv" disabled>Download CSV</button>
+        <button type="button" class="btn secondary" id="printContactReport" disabled>Printable Report</button>
+      </div>
+      <div id="contactSearchStatus" class="notice" role="status" aria-live="polite" style="margin-top:12px">Select a saved supplier or encode a supplier name to begin.</div>
+      <div id="contactSearchResults" class="results-area" aria-live="polite"><p class="empty">No contact search has been run.</p></div>
+      <p class="small muted">Search access is public and rate-limited. Discovered details are not saved automatically. Public users and administrators may submit supplier records or proposed updates for administrator approval.</p>
+      <div class="divider"></div><h4>Submit Supplier Record / Proposed Update for Approval</h4>
+      <p class="small muted">Submissions remain pending and do not change the official Supplier Pool until an administrator approves them.</p>
+      <div class="form-grid"><div class="form-group"><label for="subBusinessName">Supplier / Business Name *</label><input id="subBusinessName" maxlength="160" required></div><div class="form-group"><label for="subCategory">Business Category</label><input id="subCategory"></div><div class="form-group"><label for="subAddress">Business Address</label><input id="subAddress"></div><div class="form-group"><label for="subEmail">Email</label><input id="subEmail" type="email"></div><div class="form-group"><label for="subPhone">Telephone / Mobile</label><input id="subPhone"></div><div class="form-group"><label for="subWebsite">Website</label><input id="subWebsite" type="url"></div><div class="form-group"><label for="subContact">Contact Person</label><input id="subContact"></div><div class="form-group"><label for="subSource">Supporting Source URL</label><input id="subSource" type="url"></div><div class="form-group"><label for="subType">Submission Type</label><select id="subType"><option value="new">New supplier</option><option value="update">Proposed update to existing supplier</option></select></div><div class="form-group"><label for="subNotes">Notes</label><textarea id="subNotes" rows="2"></textarea></div></div>
+      <button type="button" class="btn" id="submitSupplierForApproval">Submit for Administrator Approval</button><div id="submissionStatus" class="small" role="status"></div>
+      <div id="adminSubmissionQueue" class="admin-only hidden"><h4>Pending Supplier Submissions</h4><button type="button" class="btn secondary" id="refreshSubmissionQueue">Refresh Pending Submissions</button><div id="submissionQueueList"></div></div>
+    </section>
 
     <div class="row section-heading">
       <div>
@@ -305,7 +360,7 @@
     <div class="form-section">
       <h3>Online Market Price Search</h3>
       <p class="small muted">
-        Search publicly accessible Philippine and international product listings. Extracted PHP-equivalent prices are automatically saved to your Price Reference Database. Foreign prices are converted when a published reference rate is available. Final estimates add a transparent 20% adjustment; original captured prices are saved unchanged.
+        Search publicly accessible Philippine and international product listings. Search results are read-only. Administrators may manually save selected and reviewed price references. Foreign prices are converted when a published reference rate is available. Final estimates add a transparent 20% adjustment; original captured prices are saved unchanged.
         No paid search API subscription is required.
       </p>
 
@@ -344,8 +399,8 @@
     <div class="divider"></div>
 
     <!-- MANUAL PRICE REFERENCE -->
-    <div class="form-section">
-      <h3>Add Price Reference</h3>
+    <div class="form-section admin-only hidden">
+      <h3>Add Price Reference (Administrator)</h3>
 
       <div class="form-group">
         <label for="pitem">Item / Product Name *</label>
@@ -398,7 +453,7 @@
         <input type="date" id="pdate">
       </div>
 
-      <button type="button" class="btn" id="savePrice">Save Price Reference</button>
+      <button type="button" class="btn admin-only hidden" id="savePrice">Save Price Reference</button>
     </div>
 
     <div class="divider"></div>
@@ -430,7 +485,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.5.1 — Dual Official PhilGEPS Source Monitoring</p>
+    <p>Version 2.6.23 — Footer Text Fix</p>
   </footer>
 </main>
 
@@ -528,8 +583,7 @@
 
       const summary = data.summary || {};
       const adjustedSummary = data.adjusted_summary || {};
-      const autoSave = data.auto_save || {};
-      const autoSaveHtml = `<div class="notice"><b>Automatic database saving:</b> ${Number(autoSave.saved || 0)} saved · ${Number(autoSave.duplicates || 0)} duplicates skipped · ${Number(autoSave.skipped_unconverted || 0)} foreign prices not saved because PHP conversion was unavailable.${(autoSave.errors || []).length ? `<br><b>Save warnings:</b> ${autoSave.errors.map(escapeHtml).join('; ')}` : ''}</div>`;
+      const autoSaveHtml = `<div class="notice"><b>Read-only public search:</b> Results are not automatically saved. Review evidence before an administrator adds a price reference.</div>`;
       const shopping = data.google_shopping_fallback || {};
       const shoppingUrl = safeLink(shopping.url);
       const warningHtml = (data.warnings || []).length
@@ -579,7 +633,7 @@
             <div class="meta">${escapeHtml(evidence)}${fxNote}</div>
             <div class="meta">Status: ${escapeHtml(status)} · Region: ${escapeHtml(result.source_region || 'Not stated')}</div>
             ${url ? `<p><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source listing ↗</a></p>` : ''}
-            ${hasPhpPrice && price != null && Number(price) > 0 ? '<div class="meta"><b>Automatically processed for Price Reference Database.</b> Original market price retained; 20% adjustment is estimate-only.</div>' : '<div class="meta">Not saved: PHP conversion unavailable. Original foreign price remains visible above.</div>'}
+            ${hasPhpPrice && price != null && Number(price) > 0 ? '<div class="meta"><b>Available for administrator review; not saved automatically.</b> Original market price retained; 20% adjustment is estimate-only.</div>' : '<div class="meta">Not saved: PHP conversion unavailable. Original foreign price remains visible above.</div>'}
           </article>`;
       }).join('');
 
@@ -712,6 +766,57 @@
 
   refreshPhilGEPSStatus();
   window.setInterval(refreshPhilGEPSStatus, CHECK_INTERVAL_MS);
+})();
+</script>
+
+
+<script>
+/* Daily Bible Inspiration — local KJV verse collection; no external API. */
+(() => {
+  const verses = [
+    { text: 'This is the day which the LORD hath made; we will rejoice and be glad in it.', ref: 'Psalm 118:24' },
+    { text: 'I can do all things through Christ which strengtheneth me.', ref: 'Philippians 4:13' },
+    { text: 'The LORD is my shepherd; I shall not want.', ref: 'Psalm 23:1' },
+    { text: 'Trust in the LORD with all thine heart; and lean not unto thine own understanding.', ref: 'Proverbs 3:5' },
+    { text: 'Commit thy works unto the LORD, and thy thoughts shall be established.', ref: 'Proverbs 16:3' },
+    { text: 'Be strong and of a good courage; be not afraid, neither be thou dismayed: for the LORD thy God is with thee whithersoever thou goest.', ref: 'Joshua 1:9' },
+    { text: 'The LORD is my light and my salvation; whom shall I fear?', ref: 'Psalm 27:1' },
+    { text: 'But they that wait upon the LORD shall renew their strength; they shall mount up with wings as eagles.', ref: 'Isaiah 40:31' },
+    { text: 'Fear thou not; for I am with thee: be not dismayed; for I am thy God: I will strengthen thee; yea, I will help thee.', ref: 'Isaiah 41:10' },
+    { text: 'And let us not be weary in well doing: for in due season we shall reap, if we faint not.', ref: 'Galatians 6:9' },
+    { text: 'Be careful for nothing; but in every thing by prayer and supplication with thanksgiving let your requests be made known unto God.', ref: 'Philippians 4:6' },
+    { text: 'And the peace of God, which passeth all understanding, shall keep your hearts and minds through Christ Jesus.', ref: 'Philippians 4:7' },
+    { text: 'The LORD is good, a strong hold in the day of trouble; and he knoweth them that trust in him.', ref: 'Nahum 1:7' },
+    { text: 'Let all your things be done with charity.', ref: '1 Corinthians 16:14' },
+    { text: 'In all thy ways acknowledge him, and he shall direct thy paths.', ref: 'Proverbs 3:6' },
+    { text: 'The joy of the LORD is your strength.', ref: 'Nehemiah 8:10' },
+    { text: 'I will bless the LORD at all times: his praise shall continually be in my mouth.', ref: 'Psalm 34:1' },
+    { text: 'Cast thy burden upon the LORD, and he shall sustain thee.', ref: 'Psalm 55:22' },
+    { text: 'With God all things are possible.', ref: 'Matthew 19:26' },
+    { text: 'Let your light so shine before men, that they may see your good works, and glorify your Father which is in heaven.', ref: 'Matthew 5:16' },
+    { text: 'The LORD shall give strength unto his people; the LORD shall bless his people with peace.', ref: 'Psalm 29:11' },
+    { text: 'Be ye stedfast, unmoveable, always abounding in the work of the Lord.', ref: '1 Corinthians 15:58' },
+    { text: 'Rejoicing in hope; patient in tribulation; continuing instant in prayer.', ref: 'Romans 12:12' },
+    { text: 'The LORD is nigh unto all them that call upon him, to all that call upon him in truth.', ref: 'Psalm 145:18' }
+  ];
+  const verseEl = document.getElementById('dailyBibleVerse');
+  const refEl = document.getElementById('dailyBibleReference');
+  const button = document.getElementById('newBibleVerse');
+  if (!verseEl || !refEl || !button) return;
+  const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const dayNumber = Math.floor(Date.parse(dayKey + 'T00:00:00+08:00') / 86400000);
+  let currentIndex = ((dayNumber % verses.length) + verses.length) % verses.length;
+  function showVerse(index) {
+    currentIndex = index;
+    verseEl.textContent = '“' + verses[index].text + '”';
+    refEl.textContent = verses[index].ref + ' · KJV';
+  }
+  showVerse(currentIndex);
+  button.addEventListener('click', () => {
+    let next = currentIndex;
+    if (verses.length > 1) while (next === currentIndex) next = Math.floor(Math.random() * verses.length);
+    showVerse(next);
+  });
 })();
 </script>
 

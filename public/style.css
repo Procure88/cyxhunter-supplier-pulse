@@ -434,3 +434,273 @@ footer strong {
     padding: 15px;
   }
 }
+
+/* Version 2.6 administrator visibility */
+.admin-panel{margin-bottom:16px}.admin-only.hidden,.hidden{display:none!important}
+
+
+/* ============================================================
+   CYXHUNTER SUPPLIER PULSE 2.6.19 — VISUAL REFRESH
+   Presentation-only styles. Existing IDs, controls and workflows retained.
+   ============================================================ */
+:root {
+  --navy: #102744;
+  --navy-dark: #091a2e;
+  --blue: #2468c9;
+  --blue-light: #edf4ff;
+  --gold: #d9ad4b;
+  --bg: #f2f5fa;
+  --line: #dce4ef;
+  --radius: 17px;
+  --shadow: 0 8px 28px rgba(17, 39, 68, .065);
+}
+body { background: radial-gradient(circle at 12% 0%, #eaf1fb 0, transparent 30%), var(--bg); color: #1b2d43; }
+header { position: relative; overflow: hidden; padding-top: 38px; padding-bottom: 32px; background: linear-gradient(118deg, #081a30 0%, #102b50 58%, #245b91 100%); }
+header::after { content: ""; position:absolute; width:360px; height:360px; right:-110px; top:-190px; border:1px solid rgba(255,255,255,.12); border-radius:50%; box-shadow:0 0 0 35px rgba(255,255,255,.025),0 0 0 75px rgba(255,255,255,.02); pointer-events:none; }
+header h1 { letter-spacing: .035em; font-weight: 800; }
+.header-meta { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.header-meta .pill { background:rgba(255,255,255,.1); color:#f5f8fc; border:1px solid rgba(255,255,255,.17); padding:7px 11px; }
+.wrap, main { max-width: 1480px; padding-top: 28px; }
+.panel, .card, .supplier-card, .price-card, #results, #dashboardStats { border-color:#e0e7f0; box-shadow:var(--shadow); }
+.panel { padding:clamp(20px,3vw,30px); }
+.panel h2 { letter-spacing:-.025em; }
+.tabs { position:sticky; top:8px; z-index:20; backdrop-filter:blur(12px); background:rgba(255,255,255,.94); border-color:#dfe7f1; }
+.tab { min-height:44px; }
+input, textarea, select { border-color:#cbd6e4; background:#fff; }
+input:hover, textarea:hover, select:hover { border-color:#9fb4cf; }
+button, .btn { box-shadow:0 2px 5px rgba(22,64,120,.08); }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline:3px solid rgba(36,104,201,.25); outline-offset:2px; }
+.notice { border-left:4px solid #d7a63c; }
+.metric span { background:linear-gradient(145deg,#fff,#f5f8fd); }
+.supplier-card, .price-card, .award-card { border-radius:14px; }
+#results { background:#fff; }
+.philgeps-source-status { max-width:760px; border-radius:12px; }
+.daily-inspiration { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:18px; margin:0 0 20px; padding:24px 26px; overflow:hidden; border:1px solid #e6d7ae; border-radius:19px; background:linear-gradient(112deg,#fffdf7 0%,#fff8e8 58%,#f6edda 100%); box-shadow:0 8px 25px rgba(87,65,25,.07); }
+.daily-inspiration::after { content:""; position:absolute; width:230px; height:230px; right:6%; top:-155px; border:1px solid rgba(171,130,48,.15); border-radius:50%; box-shadow:0 0 0 22px rgba(171,130,48,.035),0 0 0 48px rgba(171,130,48,.025); pointer-events:none; }
+.daily-inspiration-mark { display:grid; place-items:center; width:54px; height:54px; border-radius:16px; color:#805b17; background:#f3e5bd; font-size:28px; }
+.daily-inspiration-content { min-width:0; position:relative; z-index:1; }
+.daily-inspiration-kicker { color:#92702c; font-size:10px; font-weight:850; letter-spacing:.13em; }
+.daily-inspiration h2 { margin:4px 0 7px; color:#253c58; font-size:20px; }
+.daily-inspiration blockquote { margin:0; color:#3b3324; font-family:Georgia,serif; font-size:clamp(17px,2.2vw,23px); line-height:1.45; }
+.daily-verse-reference { margin-top:7px; color:#866323; font-size:13px; font-weight:800; }
+.daily-inspiration p { margin:7px 0 0; color:#75664b; font-size:13px; }
+.daily-verse-button { position:relative; z-index:1; white-space:nowrap; background:#77591d; color:#fffaf0; }
+.daily-verse-button:hover { background:#624815; }
+footer { letter-spacing:.01em; }
+@media(max-width:700px) {
+  .daily-inspiration { grid-template-columns:auto minmax(0,1fr); padding:19px; gap:12px; }
+  .daily-inspiration-mark { width:44px; height:44px; font-size:23px; }
+  .daily-verse-button { grid-column:2; justify-self:start; }
+  .tabs { position:static; }
+}
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition:none !important; animation-duration:.01ms !important; } }
+
+
+/* ============================================================
+   CYXHUNTER SUPPLIER PULSE 2.6.20 — VISUAL REFINEMENT
+   CSS-only presentation improvements; no application logic changed.
+   ============================================================ */
+:root {
+  --cyx-card-shadow: 0 8px 24px rgba(16,43,80,.075);
+}
+body { font-size: 15.5px; line-height: 1.65; }
+header { padding-top: 32px; padding-bottom: 28px; }
+header > p { font-size: 15px; max-width: 850px; }
+.wrap, main { padding-top: 22px; padding-bottom: 28px; }
+.panel { margin-bottom: 18px; padding: clamp(20px, 2.6vw, 30px); }
+.panel h2 { font-size: clamp(22px, 2.2vw, 29px); line-height: 1.25; }
+.panel h3 { font-size: 17px; line-height: 1.35; }
+.muted, .small { line-height: 1.55; }
+label { font-size: 14px; font-weight: 700; }
+input, textarea, select { min-height: 43px; font-size: 14px; }
+textarea { min-height: 112px; }
+button, .btn { min-height: 42px; font-weight: 700; }
+
+/* Four responsive KPI cards populated by the existing dashboard code. */
+#dashboardStats { margin-top: 16px; background: transparent; border: 0; box-shadow: none; }
+#dashboardStats .dashboard-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+}
+#dashboardStats .stat-card {
+  position: relative; min-width: 0; min-height: 112px; padding: 18px 18px 16px 20px;
+  display: flex; flex-direction: column; justify-content: center; gap: 5px;
+  overflow: hidden; border: 1px solid #dce6f3; border-radius: 16px;
+  background: linear-gradient(145deg,#f7fbff,#eaf3ff);
+  box-shadow: var(--cyx-card-shadow);
+}
+#dashboardStats .stat-card:nth-child(2) { background:linear-gradient(145deg,#f5fcf8,#e8f6ef); border-color:#d2eadc; }
+#dashboardStats .stat-card:nth-child(3) { background:linear-gradient(145deg,#fffaf0,#fbf0d9); border-color:#f0dfb8; }
+#dashboardStats .stat-card:nth-child(4) { background:linear-gradient(145deg,#faf8ff,#efedfc); border-color:#dfdaf5; }
+#dashboardStats .stat-card::before {
+  content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:#3478c8;
+}
+#dashboardStats .stat-card:nth-child(2)::before { background:#26966a; }
+#dashboardStats .stat-card:nth-child(3)::before { background:#c28b25; }
+#dashboardStats .stat-card:nth-child(4)::before { background:#7965b5; }
+#dashboardStats .stat-card strong { color:#102b50; font-size:clamp(25px,2.8vw,34px); font-weight:850; line-height:1.12; letter-spacing:-.035em; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#dashboardStats .stat-card span { color:#40536c; font-size:13px; font-weight:750; line-height:1.35; }
+
+/* Better balance for navigation and content areas. */
+.tabs { gap:8px; padding:8px; border-radius:15px; box-shadow:var(--cyx-card-shadow); }
+.tab { padding:11px 17px; border-radius:10px; font-weight:750; }
+.tab-panel { scroll-margin-top:80px; }
+.notice { padding:12px 15px; border-radius:11px; line-height:1.55; }
+#results, .results-area { border-radius:14px; }
+.daily-inspiration { padding:22px 25px; margin-bottom:18px; }
+.daily-inspiration h2 { font-size:21px; }
+.daily-inspiration p { font-size:14px; line-height:1.5; }
+footer { margin-top:28px; padding:28px clamp(18px,3vw,36px); line-height:1.65; }
+footer p { max-width:980px; margin:8px auto; }
+footer .small { font-size:12px; }
+
+@media (max-width: 900px) {
+  #dashboardStats .dashboard-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  body { font-size:15px; }
+  header { padding:24px 17px; }
+  .wrap, main { padding:15px 12px 22px; }
+  .panel { padding:17px; margin-bottom:14px; }
+  #dashboardStats .dashboard-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  #dashboardStats .stat-card { min-height:96px; padding:14px 12px 13px 15px; border-radius:13px; }
+  #dashboardStats .stat-card strong { font-size:clamp(22px,6vw,28px); }
+  #dashboardStats .stat-card span { font-size:12px; }
+  .daily-inspiration { padding:17px; }
+  .tab { padding:10px 8px; font-size:12px; }
+  input, textarea, select { font-size:16px; }
+  footer { padding:23px 15px; }
+}
+
+/* ============================================================
+   CYXHUNTER SUPPLIER PULSE 2.6.22 — REFERENCE DESIGN
+   Presentation-only redesign. Existing IDs and API workflows retained.
+   ============================================================ */
+:root {
+  --cyx-navy: #062747;
+  --cyx-deep: #031b32;
+  --cyx-gold: #f2c45c;
+  --cyx-blue: #0759b5;
+}
+body {
+  background: linear-gradient(180deg,#e8f1fc 0%,#f3f7fc 46%,#eaf1fa 100%);
+  color:#102b4a;
+}
+header {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  min-height:250px;
+  padding:22px clamp(20px,3.5vw,48px) 22px 104px;
+  border-bottom:5px solid var(--cyx-gold);
+  background:
+    linear-gradient(90deg,rgba(3,25,48,.97) 0%,rgba(5,43,80,.93) 49%,rgba(7,61,111,.53) 100%),
+    url('/assets/manila-skyline.webp') right center/auto 100% no-repeat,
+    linear-gradient(115deg,#031b32,#14518b);
+}
+header::before {
+  content:""; position:absolute; z-index:-1; left:0; right:0; bottom:0; height:42px;
+  background:linear-gradient(165deg,transparent 0 48%,rgba(241,190,72,.98) 49% 58%,#0875bd 59% 76%,transparent 77%);
+  opacity:.95; pointer-events:none;
+}
+header::after {
+  content:""; position:absolute; z-index:-1; right:-70px; top:-170px; width:440px; height:300px;
+  border:1px solid rgba(255,255,255,.15); border-radius:50%;
+  box-shadow:0 0 0 25px rgba(255,255,255,.035),0 0 0 55px rgba(255,255,255,.025);
+}
+.cyx-brand-mark {
+  position:absolute; left:34px; top:28px; width:54px; height:45px;
+  display:flex; align-items:flex-end; gap:6px; transform:skew(-12deg);
+}
+.cyx-brand-mark i { display:block; width:11px; border-radius:2px 2px 0 0; background:linear-gradient(180deg,#ffe08a,#d99d26); box-shadow:0 2px 8px #0004; }
+.cyx-brand-mark i:nth-child(1){height:21px}.cyx-brand-mark i:nth-child(2){height:34px}.cyx-brand-mark i:nth-child(3){height:45px}
+header .eyebrow { color:#f5c95e; font-size:12px; letter-spacing:1.7px; }
+header h1 { margin:4px 0 2px; color:#fff; font-size:clamp(28px,3.2vw,43px); font-weight:900; letter-spacing:.01em; text-shadow:0 2px 12px #00172e88; }
+header > p { max-width:900px; color:#f1f6fd; font-size:15px; }
+.header-meta { gap:10px; margin-top:14px; }
+.header-meta .pill { border:1px solid rgba(255,255,255,.68); border-radius:30px; background:rgba(3,29,55,.42); color:#fff; padding:8px 14px; font-size:12px; font-weight:800; }
+.header-meta .pill:last-child { color:#ffe08a; border-color:#e9bd52; }
+.philgeps-source-status { max-width:760px; margin:9px 0 0; padding:8px 12px; border-radius:9px; font-size:12px; }
+.cyx-clock { max-width:760px; margin:9px 0 0; padding:8px 13px; border-radius:10px; background:rgba(3,25,48,.42); border-color:rgba(255,255,255,.45); }
+.cyx-clock .clock-time { font-size:1.2rem; }
+.wrap, main { max-width:1500px; padding:18px clamp(16px,2.7vw,34px) 28px; }
+.daily-inspiration {
+  position:relative; display:grid; grid-template-columns:210px minmax(0,1fr) auto; min-height:150px;
+  align-items:center; gap:22px; padding:0 24px 0 0; overflow:hidden;
+  border:1px solid #e8d5a6; border-radius:18px;
+  background:linear-gradient(90deg,rgba(255,250,236,.04) 0%,#fffaf0 22%,#fff8e7 100%);
+  box-shadow:0 8px 25px rgba(24,55,91,.09);
+}
+.daily-inspiration::before {
+  content:""; position:absolute; inset:0 auto 0 0; width:210px;
+  background:url('/assets/bible-cross.webp') center/cover no-repeat;
+}
+.daily-inspiration::after { right:12%; top:-170px; }
+.daily-inspiration-mark { display:none; }
+.daily-inspiration-content { grid-column:2; padding:17px 0; }
+.daily-inspiration-kicker { font-size:11px; color:#9a6b13; }
+.daily-inspiration h2 { color:#0c2c50; font-size:22px; margin:3px 0 5px; }
+.daily-inspiration blockquote { font-size:clamp(18px,2vw,24px); font-style:italic; color:#151b25; }
+.daily-verse-reference { color:#8c5d0a; }
+.daily-inspiration p { color:#35445a; font-size:14px; }
+.daily-verse-button { background:linear-gradient(135deg,#9d710e,#6d4c08); border-radius:12px; padding:12px 18px; }
+.dashboard-panel { padding:17px 20px 18px; }
+.dashboard-panel h2 { margin:0 0 2px; font-size:clamp(22px,2.5vw,30px); }
+.dashboard-panel > .tag { color:#a9791d; }
+#dashboardStats .dashboard-stats { gap:12px; }
+#dashboardStats .stat-card { min-height:96px; display:grid; grid-template-columns:64px minmax(0,1fr); grid-template-rows:auto auto; align-content:center; column-gap:12px; padding:13px 15px; border-radius:15px; }
+#dashboardStats .stat-card::after { content:""; grid-column:1; grid-row:1 / span 2; width:58px; height:58px; align-self:center; border-radius:50%; background:rgba(255,255,255,.64); border:1px solid rgba(12,63,113,.08); }
+#dashboardStats .stat-card:nth-child(1)::after { background:rgba(255,255,255,.7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg fill='%23075ca8'%3E%3Ccircle cx='32' cy='19' r='9'/%3E%3Ccircle cx='14' cy='25' r='7'/%3E%3Ccircle cx='50' cy='25' r='7'/%3E%3Cpath d='M15 51c0-10 7-17 17-17s17 7 17 17v3H15zM1 51c0-8 5-14 13-14 3 0 5 1 7 2-4 4-6 8-6 14H1zm48 2c0-6-2-11-6-14 2-1 4-2 7-2 8 0 13 6 13 14v2z'/%3E%3C/g%3E%3C/svg%3E") center/70% no-repeat; }
+#dashboardStats .stat-card:nth-child(2)::after { background:rgba(255,255,255,.7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M16 7h24l10 10v39H16z' fill='none' stroke='%231c7657' stroke-width='4'/%3E%3Cpath d='M39 8v12h12M23 29h20M23 37h14M24 47l6 6 13-14' fill='none' stroke='%231c7657' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/65% no-repeat; }
+#dashboardStats .stat-card:nth-child(3)::after { background:rgba(255,255,255,.7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23906a13' stroke-width='4'%3E%3Cellipse cx='25' cy='15' rx='13' ry='6'/%3E%3Cpath d='M12 15v20c0 8 26 8 26 0V15M12 25c0 8 26 8 26 0M12 35c0 8 26 8 26 0M44 28c10 0 14 4 14 9s-4 9-14 9-14-4-14-9'/%3E%3Cpath d='M30 46v6c0 7 28 7 28 0v-6'/%3E%3C/g%3E%3C/svg%3E") center/70% no-repeat; }
+#dashboardStats .stat-card:nth-child(4)::after { background:rgba(255,255,255,.7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='7' y='17' width='50' height='34' rx='6' fill='none' stroke='%23665ca3' stroke-width='4'/%3E%3Cpath d='M7 27h50M42 38h8' stroke='%23665ca3' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") center/70% no-repeat; }
+#dashboardStats .stat-card strong, #dashboardStats .stat-card span { grid-column:2; }
+#dashboardStats .stat-card strong { grid-row:1; font-size:clamp(27px,3vw,36px); }
+#dashboardStats .stat-card span { grid-row:2; font-size:14px; }
+.admin-panel { padding:12px 18px; border-radius:14px; }
+.tabs { margin:14px 0 16px; padding:6px; border-radius:15px; }
+.tab { min-height:46px; padding:10px 22px; }
+#discover { padding:20px 22px; }
+#discover > h2 { display:flex; align-items:center; gap:12px; }
+#discover > h2::before { content:"⌕"; font-size:34px; line-height:1; color:#9b7116; }
+.discovery-grid { display:grid; grid-template-columns:1fr 1fr; gap:38px; align-items:start; }
+.discovery-column { min-width:0; }
+.discovery-column .form-group { margin:10px 0 18px; }
+.discovery-column label { margin-top:0; }
+.discovery-column .small { margin-top:5px; }
+.discovery-left .search-actions { margin-top:18px; }
+#discover .notice { border-left:0; border:1px solid #f1d88e; background:#fff6dc; color:#5b4715; padding:10px 15px; }
+#discover .divider { display:none; }
+#discover h3 { margin:14px 0 6px; }
+#results { margin-top:18px; padding:14px; }
+footer { position:relative; margin-top:24px; padding:24px clamp(18px,3vw,36px); background:linear-gradient(110deg,#031b32,#082e53 65%,#061d35); border-top:4px solid var(--cyx-gold); }
+footer strong { color:#f2c45c; }
+footer::before { content:"CYXHUNTER\A SUPPLIER PULSE"; white-space:pre; position:absolute; left:30px; top:50%; transform:translateY(-50%); font-weight:900; font-size:18px; line-height:1.15; color:#fff; border-right:1px solid rgba(255,255,255,.35); padding-right:25px; }
+footer p { max-width:760px; margin-left:220px; margin-right:180px; text-align:left; }
+footer p:last-child { margin-top:12px; }
+@media(max-width:900px) {
+  header { padding-left:84px; }
+  .daily-inspiration { grid-template-columns:150px minmax(0,1fr) auto; }
+  .daily-inspiration::before { width:150px; }
+  .discovery-grid { gap:20px; }
+  footer::before { display:none; }
+  footer p { margin-left:auto; margin-right:auto; text-align:center; }
+}
+@media(max-width:650px) {
+  header { min-height:0; padding:22px 16px 20px; background-position:center,right center; }
+  .cyx-brand-mark { display:none; }
+  header h1 { font-size:27px; }
+  .philgeps-source-status, .cyx-clock { max-width:none; }
+  .daily-inspiration { grid-template-columns:1fr; padding:0 16px 16px; gap:0; }
+  .daily-inspiration::before { position:relative; display:block; width:calc(100% + 32px); height:145px; margin:0 -16px 12px; background-position:center 48%; }
+  .daily-inspiration-content { grid-column:1; padding:0; }
+  .daily-verse-button { grid-column:1; justify-self:start; margin-top:12px; }
+  .discovery-grid { grid-template-columns:1fr; gap:0; }
+  .discovery-left .search-actions { margin-top:4px; }
+  #discover { padding:17px; }
+  #dashboardStats .dashboard-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #dashboardStats .stat-card { grid-template-columns:44px minmax(0,1fr); column-gap:8px; padding:11px; }
+  #dashboardStats .stat-card::after { width:40px; height:40px; }
+  #dashboardStats .stat-card strong { font-size:24px; }
+  #dashboardStats .stat-card span { font-size:11px; }
+}
+.discovery-heading { margin:14px 0 8px; color:#102b50; }

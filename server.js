@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const multer = require('multer');
 const pdf = require('pdf-parse');
 const mammoth = require('mammoth');
@@ -9,8 +10,65 @@ const { createClient } = require('@supabase/supabase-js');
 const { searchAwardNotices, getAwardDetail } = require('./philgeps');
 
 const app = express();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
+// Parse JSON before routes that read req.body (including administrator login).
 app.use(express.json({ limit: '2mb' }));
+
+// Version 2.6 administrator authentication. No third-party auth service required.
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const SESSION_SECRET = process.env.SESSION_SECRET || '';
+const ADMIN_COOKIE = 'cyx_admin';
+const ADMIN_SESSION_SECONDS = 8 *  60 * 60;
+const loginAttempts = new Map();
+function safeEqual(a, b) {
+  const aa = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
+}
+function signSession(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+function readSession(req) {
+  const raw = String(req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(ADMIN_COOKIE + '='));
+  if (!raw || !SESSION_SECRET) return null;
+  const token = decodeURIComponent(raw.slice(ADMIN_COOKIE.length + 1));
+  const parts = token.split('.'); if (parts.length !== 2) return null;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(parts[0]).digest('base64url');
+  if (!safeEqual(parts[1], expected)) return null;
+  try { const p = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); return p.exp > Date.now() ? p : null; } catch { return null; }
+}
+function adminStatus(req) { const s = readSession(req); return s ? { authenticated: true, csrfToken: s.csrf } : { authenticated: false, csrfToken: null }; }
+function requireAdmin(req, res, next) {
+  const session = readSession(req);
+  if (!session) return res.status(401).json({ error: 'Administrator login required.' });
+  if (!safeEqual(req.get('x-csrf-token'), session.csrf)) return res.status(403).json({ error: 'Security token missing or expired. Please log in again.' });
+  next();
+}
+app.get('/api/admin/status', (req,res) => res.json(adminStatus(req)));
+app.post('/api/admin/login', (req,res) => {
+  if (!ADMIN_PASSWORD || !SESSION_SECRET) return res.status(503).json({ error: 'Administrator login is not configured. Set ADMIN_PASSWORD and SESSION_SECRET in Render.' });
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now(); const prior = loginAttempts.get(ip) || { count: 0, until: now };
+  if (prior.until > now && prior.count >= 8) return res.status(429).json({ error: 'Too many login attempts. Try again in 15 minutes.' });
+  if (prior.until <= now) { prior.count = 0; prior.until = now + 15 * 60 * 1000; }
+  if (!safeEqual(req.body?.password, ADMIN_PASSWORD)) { prior.count++; loginAttempts.set(ip, prior); return res.status(401).json({ error: 'Incorrect administrator password.' }); }
+  loginAttempts.delete(ip);
+  const csrf = crypto.randomBytes(32).toString('base64url');
+  const token = signSession({ exp: now + ADMIN_SESSION_SECONDS * 1000, csrf });
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ADMIN_SESSION_SECONDS}${secure}`);
+  res.json({ authenticated: true, csrfToken: csrf, expiresIn: ADMIN_SESSION_SECONDS });
+});
+app.post('/api/admin/logout', requireAdmin, (req,res) => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+  res.json({ authenticated: false });
+});
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+app.use((req,res,next) => { res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','strict-origin-when-cross-origin'); res.setHeader('X-Frame-Options','DENY'); next(); });
 app.use(express.static('public'));
 
 const supabase = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -47,7 +105,7 @@ function awardShape(a) {
   };
 }
 
-app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.5.1', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
+app.get('/api/health', (_,res) => res.json({ok:true, app:'Cyxhunter Supplier Pulse', version:'2.6.0', database:!!supabase, philgepsSource:'Dual official sources: PhilGEPS and PS-PhilGEPS Notice of Award'}));
 
 // Dual-source monitoring. Each official source has an independent cache,
 // timestamp and in-flight check. A source failure never blocks the other source.
@@ -68,7 +126,7 @@ async function fetchOfficialHtml(url, label) {
       const response = await fetch(url, {
         method: 'GET', redirect: 'follow', signal: controller.signal,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.5.1)',
+          'User-Agent': 'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.0)',
           'Accept': 'text/html,application/xhtml+xml'
         }
       });
@@ -425,6 +483,8 @@ app.get('/api/award-detail/:awardNumber', async (req,res) => {
 });
 
 app.post('/api/save-awards', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const rows = (req.body.awards || []).map(awardShape).filter(a => a.awardee_name && a.philgeps_award_id);
   if (!rows.length) return res.status(400).json({error:'No identifiable PhilGEPS award records to save.'});
@@ -457,7 +517,7 @@ app.get('/api/dashboard', async (_req,res) => {
   res.json({supplier_count:suppliers.count || 0, award_count:awards.count || 0, price_count:prices.count || 0, recorded_contract_value:totalValue, recent_awards:awardRows.filter(a=>a.award_date).sort((a,b)=>new Date(b.award_date)-new Date(a.award_date)).slice(0,5)});
 });
 
-// Public contact discovery v2.3.0: search public sources and return candidates for manual review.
+// Public contact discovery v2.6.10: use saved supplier business name only; return candidates for manual review.
 function unique(values, limit=20) { return [...new Set(values.map(x=>String(x||'').trim()).filter(Boolean))].slice(0,limit); }
 function decodeHtml(value) { return String(value||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim(); }
 function safePublicHttpUrl(value) {
@@ -479,37 +539,258 @@ function extractContactCandidates(text) {
   const addresses=[]; const re=/(?:address|office address|business address|registered address|location)\s*[:\-]\s*([^\n|;]{12,220})/gi; let m; while((m=re.exec(t)))addresses.push(m[1].trim());
   return {emails,phones,addresses};
 }
+// Public contact-discovery rate limit: maximum 5 searches per IP per 15 minutes (v2.6.10).
+const contactSearchLimits = new Map();
+let contactDiscoveryRequestCounter = 0;
+app.use('/api/contact-discovery', (req,res,next) => {
+  const startedAt = Date.now();
+  const requestId = `CD-${Date.now()}-${++contactDiscoveryRequestCounter}`;
+  req.contactDiscoveryRequestId = requestId;
+  console.info(`[contact-discovery:${requestId}] HTTP ${req.method} request received`);
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = contactSearchLimits.get(ip);
+  if (!entry || entry.resetAt <= now) contactSearchLimits.set(ip, {count:1, resetAt:now + 15*60*1000});
+  else if (entry.count >= 5) {
+    console.warn(`[contact-discovery:${requestId}] rate limited`);
+    return res.status(429).json({error:'Contact search limit reached. Please try again after 15 minutes.'});
+  }
+  else entry.count++;
+  if (contactSearchLimits.size > 5000) for (const [key,value] of contactSearchLimits) if (value.resetAt <= now) contactSearchLimits.delete(key);
+  res.on('finish', () => console.info(`[contact-discovery:${requestId}] HTTP ${res.statusCode} finished in ${Date.now()-startedAt}ms`));
+  next();
+});
+
 app.post('/api/contact-discovery', async (req,res) => {
-  const name=clean(req.body.business_name).slice(0,160), supplierId=clean(req.body.supplier_id);
+  const requestId = req.contactDiscoveryRequestId || 'CD-unknown';
+  const requestStartedAt = Date.now();
+  const name=clean(req.body.business_name).slice(0,160);
+  console.info(`[contact-discovery:${requestId}] handler started; supplier_name_present=${Boolean(name)}`);
   if(!name)return res.status(400).json({error:'Supplier name is required.'});
-  const retrievedAt=new Date().toISOString(), supplier={emails:[],phones:[],addresses:[],contact_people:[],sources:[]}, agency={names:[],emails:[],phones:[],addresses:[],contact_people:[],sources:[]}, web={emails:[],phones:[],addresses:[],websites:[],results:[]}, warnings=[];
+  const retrievedAt=new Date().toISOString(), supplier={emails:[],phones:[],addresses:[],contact_people:[],sources:[]}, agency={names:[],emails:[],phones:[],addresses:[],contact_people:[],sources:[]}, web={emails:[],phones:[],addresses:[],websites:[],contact_people:[],results:[]}, warnings=[];
   const add=(arr,v)=>{if(v&&String(v).trim())arr.push(String(v).trim());};
   try {
     let awards=[];
     if(supabase){
-      if(supplierId){const r=await supabase.from('government_awards').select('*').eq('supplier_id',supplierId).order('award_date',{ascending:false}).limit(20); if(!r.error)awards=r.data||[]; else warnings.push(r.error.message);}
-      if(!awards.length){const r=await supabase.from('government_awards').select('*').ilike('awardee_name',name).order('award_date',{ascending:false}).limit(20);if(r.error)warnings.push(r.error.message);else awards=r.data||[];}
+      // Match historical PhilGEPS notices using the saved supplier name only.
+      const dbStartedAt = Date.now();
+      console.info(`[contact-discovery:${requestId}] PhilGEPS database lookup started`);
+      const r=await supabase.from('government_awards').select('*').ilike('awardee_name',name).order('award_date',{ascending:false}).limit(20);
+      console.info(`[contact-discovery:${requestId}] PhilGEPS database lookup finished in ${Date.now()-dbStartedAt}ms; rows=${r.data?.length || 0}; error=${Boolean(r.error)}`);
+      if(r.error)warnings.push(r.error.message);else awards=r.data||[];
+    } else {
+      console.warn(`[contact-discovery:${requestId}] Supabase client unavailable; skipping PhilGEPS database lookup`);
     }
     const detailRows=[];
     for(const a of awards.slice(0,15)){
       const num=a.award_number||a.philgeps_award_id; let d=null;
-      try{if(num||a.source_url)d=await getAwardDetail(num,a.source_url);}catch(e){warnings.push(`Award notice ${num||''}: ${e.message}`);}
+      try{
+        if(num||a.source_url){
+          const detailStartedAt = Date.now();
+          console.info(`[contact-discovery:${requestId}] PhilGEPS notice detail fetch started; notice=${String(num||'unknown')}`);
+          d=await getAwardDetail(num,a.source_url);
+          console.info(`[contact-discovery:${requestId}] PhilGEPS notice detail fetch finished in ${Date.now()-detailStartedAt}ms; notice=${String(num||'unknown')}; found=${Boolean(d)}`);
+        }
+      }catch(e){
+        console.warn(`[contact-discovery:${requestId}] PhilGEPS notice detail fetch failed; notice=${String(num||'unknown')}; error=${e.message}`);
+        warnings.push(`Award notice ${num||''}: ${e.message}`);
+      }
       const r={...(a.raw_record||{}),...a,...(d||{})}; detailRows.push(r);
       add(supplier.addresses,r.supplier_address||r.address||r.awardee_address); add(supplier.emails,r.supplier_email||r.awardee_email||r.email); add(supplier.phones,r.supplier_phone||r.awardee_phone||r.phone); add(supplier.contact_people,r.supplier_contact_person||r.awardee_contact_person||r.contact_person);
       add(agency.names,r.procuring_entity||r.agency_name); add(agency.addresses,r.procuring_entity_address||r.agency_address); add(agency.emails,r.procuring_entity_email||r.agency_email); add(agency.phones,r.procuring_entity_phone||r.agency_phone); add(agency.contact_people,r.procuring_entity_contact_person||r.agency_contact_person);
       const url=r.source_url||a.source_url;if(url){supplier.sources.push({title:`PhilGEPS award notice ${num||''}`,url,source_type:'PhilGEPS'});agency.sources.push({title:`PhilGEPS procuring entity ${num||''}`,url,source_type:'PhilGEPS'});}
     }
-    const addrHint=unique(supplier.addresses,1)[0]||'', personHint=unique(supplier.contact_people,1)[0]||'';
-    const queries=[`"${name}" Philippines official contact email phone`,`"${name}" ${addrHint} contact email telephone`,...(personHint?[`"${name}" "${personHint}" contact`]:[]),...unique(agency.names,3).map(x=>`"${name}" "${x}" supplier Philippines contact`)];
-    for(const q of queries){try{const rr=await fetch('https://html.duckduckgo.com/html/?q='+encodeURIComponent(q),{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)','Accept':'text/html'},signal:AbortSignal.timeout(10000)});if(!rr.ok){warnings.push('Public search HTTP '+rr.status);continue;}const html=await rr.text();const blocks=html.match(/<div[^>]+class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*result[^"']*["']|$)/gi)||[];for(const b of blocks.slice(0,6)){const m=b.match(/<a[^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)||b.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);if(!m)continue;let url=decodeHtml(m[1]);try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}url=safePublicHttpUrl(url);if(url&&!web.results.some(x=>x.url===url))web.results.push({title:decodeHtml(m[2]),url,snippet:'',source_type:'Public web search'});}}catch(e){warnings.push('Public search unavailable: '+e.message);}}
-    for(const r of web.results.slice(0,6)){try{const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)'},signal:AbortSignal.timeout(7000)});if(!page.ok||!(page.headers.get('content-type')||'').includes('text/html'))continue;const html=(await page.text()).slice(0,700000);const txt=decodeHtml(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' '));const c=extractContactCandidates(txt);web.emails.push(...c.emails);web.phones.push(...c.phones);web.addresses.push(...c.addresses);const host=new URL(r.url).hostname.replace(/^www\./,'');if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(host))web.websites.push(new URL(r.url).origin);r.page_checked=true;}catch(e){r.page_check_note='Public page blocked or unavailable.';}}
-    const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));web.emails.push(...snippet.emails);web.phones.push(...snippet.phones);web.addresses.push(...snippet.addresses);
-    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type}))];
-    const candidates={emails:unique([...supplier.emails,...web.emails]),phones:unique([...supplier.phones,...web.phones]),addresses:unique([...supplier.addresses,...web.addresses]),websites:unique(web.websites),contact_people:unique(supplier.contact_people),agencies:unique(agency.names),agency_emails:unique(agency.emails),agency_phones:unique(agency.phones),agency_addresses:unique(agency.addresses),agency_contact_people:unique(agency.contact_people)};
+    // The saved supplier business name is the ONLY supplier-specific search input.
+    // Field descriptors refine the search; saved address, contact names and agency names
+    // are deliberately excluded so every supplier is searched consistently.
+    const queries=[
+      {field:'Business email',q:`"${name}" email`},
+      {field:'Telephone',q:`"${name}" telephone OR landline`},
+      {field:'Mobile',q:`"${name}" mobile OR cellphone`},
+      {field:'Office address',q:`"${name}" office address OR business address`},
+      {field:'Website',q:`"${name}" official website`},
+      {field:'Contact person',q:`"${name}" contact person OR owner OR manager`}
+    ];
+    // Multi-source fallback: Google and Yahoo public search pages are attempted independently.
+    const querySources=[];
+    const parseGoogle = (html, field) => {
+      const $ = cheerio.load(html);
+      const found = [];
+      $('a').each((_, el) => {
+        const a=$(el), h=a.find('h3').first();
+        if(!h.length) return;
+        let url=a.attr('href')||'';
+        try {
+          const u=new URL(url,'https://www.google.com');
+          if(u.hostname==='www.google.com' && u.pathname==='/url') url=u.searchParams.get('q')||u.searchParams.get('url')||'';
+          else if(!/^https?:$/.test(u.protocol)) return;
+        } catch { return; }
+        const parent=a.closest('div.MjjYud').length?a.closest('div.MjjYud'):a.parent().parent();
+        const snippet=parent.find('div.VwiC3b, div[data-sncf], span').filter((i,n)=>$(n).text().trim().length>35).first().text();
+        const safeUrl=safePublicHttpUrl(url);
+        if(safeUrl) found.push({title:decodeHtml(h.text()),url:safeUrl,snippet:decodeHtml(snippet),source_type:'Google public search',search_field:field});
+      });
+      const seen=new Set();
+      return found.filter(x=>x.title&&!seen.has(x.url)&&seen.add(x.url)).slice(0,5);
+    };
+    const parseYahoo = (html, field) => {
+      const $ = cheerio.load(html);
+      const found = [];
+      $('a').each((_, el) => {
+        const a=$(el), h=a.find('h3').first();
+        if(!h.length) return;
+        let url=a.attr('href')||'';
+        try {
+          const u=new URL(url,'https://search.yahoo.com');
+          if(u.hostname.endsWith('search.yahoo.com')) {
+            const redirected=u.searchParams.get('url')||u.searchParams.get('RU')||'';
+            if(redirected) url=redirected;
+            else return;
+          }
+        } catch { return; }
+        const safeUrl=safePublicHttpUrl(url);
+        if(safeUrl) {
+          const parent=a.closest('div.algo').length?a.closest('div.algo'):a.parent().parent();
+          const snippet=parent.text();
+          found.push({title:decodeHtml(h.text()),url:safeUrl,snippet:decodeHtml(snippet),source_type:'Yahoo public search',search_field:field});
+        }
+      });
+      const seen=new Set();
+      return found.filter(x=>x.title&&!seen.has(x.url)&&seen.add(x.url)).slice(0,5);
+    };
+    for (const item of queries) {
+      const tasks = [
+        (async()=>{
+          const u='https://www.google.com/search?gbv=1&num=5&q='+encodeURIComponent(item.q);
+          const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36','Accept':'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(5500)});
+          if(!r.ok) throw new Error('Google Search HTTP '+r.status);
+          const html=(await r.text()).slice(0,500000);
+          if(/unusual traffic|captcha|consent.google.com/i.test(html)) throw new Error('Google returned a consent, CAPTCHA, or automated-traffic challenge');
+          return parseGoogle(html,item.field);
+        })().catch(e=>{warnings.push('Google public search unavailable for '+item.field+': '+e.message);console.warn(`[contact-discovery:${requestId}] Google fallback failed; field="${item.field}"; ${e.message}`);return []; }),
+        (async()=>{
+          const u='https://search.yahoo.com/search?p='+encodeURIComponent(item.q);
+          const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36','Accept':'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(5500)});
+          if(!r.ok) throw new Error('Yahoo Search HTTP '+r.status);
+          const html=(await r.text()).slice(0,500000);
+          if(/captcha|robot check|unusual traffic/i.test(html)) throw new Error('Yahoo returned an automated-traffic challenge');
+          return parseYahoo(html,item.field);
+        })().catch(e=>{warnings.push('Yahoo public search unavailable for '+item.field+': '+e.message);console.warn(`[contact-discovery:${requestId}] Yahoo fallback failed; field="${item.field}"; ${e.message}`);return []; })
+      ];
+      const results=(await Promise.all(tasks)).flat();
+      let added=0;
+      for(const r of results){
+        const existing=web.results.find(x=>x.url===r.url);
+        if(existing){ if(!existing.search_fields.includes(item.field)) existing.search_fields.push(item.field); continue; }
+        r.search_fields=[item.field]; web.results.push(r); querySources.push({field:item.field,url:r.url}); added++;
+      }
+      console.info(`[contact-discovery:${requestId}] multi-source search completed; field="${item.field}"; results=${results.length}; new_links=${added}`);
+    }
+    // Inspect a small bounded set of public result pages. Timeouts are per page,
+    // and failures are recorded while the remaining sources continue.
+    await Promise.all(web.results.slice(0,8).map(async r=>{
+      const pageStartedAt=Date.now(); let host='unknown';
+      try { host=new URL(r.url).hostname; } catch {}
+      try {
+        const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.18)'},signal:AbortSignal.timeout(4500),redirect:'follow'});
+        if(!page.ok||!/(text\/html|application\/xhtml\+xml)/i.test(page.headers.get('content-type')||'')){
+          r.page_check_note='Page unavailable, blocked, or not HTML.'; return;
+        }
+        const html=(await page.text()).slice(0,500000);
+        const txt=decodeHtml(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' '));
+        const c=extractContactCandidates(txt);
+        const cleanHost=host.replace(/^www\./,'');
+        const source={title:r.title,url:r.url,source_type:r.source_type,search_field:r.search_field};
+        const pushWithSource=(field,values)=>values.forEach(value=>web[field].push({value,source}));
+        pushWithSource('emails',c.emails); pushWithSource('phones',c.phones); pushWithSource('addresses',c.addresses);
+        const people=[]; const personRe=/(?:contact person|contact name|sales contact|account manager|owner|proprietor)\s*[:：-]\s*([A-Z][A-Za-z.'’-]+(?:\s+[A-Z][A-Za-z.'’-]+){1,3})/g; let personMatch;
+        while((personMatch=personRe.exec(txt))!==null) people.push(personMatch[1].trim());
+        pushWithSource('contact_people',people);
+        if(/unusual traffic|captcha|consent\\.google\\.com/i.test(html)) throw new Error('Public page returned a consent, CAPTCHA, or automated-traffic challenge');
+        r.page_checked=true;
+        console.info(`[contact-discovery:${requestId}] public page checked; host=${host}; elapsed=${Date.now()-pageStartedAt}ms; emails=${c.emails.length}; phones=${c.phones.length}; addresses=${c.addresses.length}`);
+      } catch(e) {
+        r.page_check_note='Public page timed out or blocked.';
+        console.warn(`[contact-discovery:${requestId}] public page failed; host=${host}; ${e.name}: ${e.message}`);
+      }
+    }));
+    const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));
+    // Google Maps is provided as a direct supplier-name search link.
+    // Do not scrape Maps pages: listings and contact details must be checked by an administrator.
+    const googleSearchUrl='https://www.google.com/search?q='+encodeURIComponent('"'+name+'" supplier Philippines contact email telephone address website');
+    const googleSearchSource={title:`Google.com search for ${name}`,url:googleSearchUrl,source_type:'Google.com search link',search_field:'Manual Google web search'};
+    const googleMapsUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(name);
+    const mapsSource={title:`Google Maps search for ${name}`,url:googleMapsUrl,source_type:'Google Maps search link',search_field:'Business location and public listing'};
+    const publicDirectorySources = [
+      {title:`Philippine Business Databank search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:databank.business.gov.ph "'+name+'"'),source_type:'Philippine Business Databank search link',search_field:'Business identity'},
+      {title:`DTI NegosyoKonek search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:negosyokonek.dti.gov.ph "'+name+'"'),source_type:'DTI NegosyoKonek search link',search_field:'Business identity'},
+      {title:`DTI BNRS search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:bnrs.dti.gov.ph "'+name+'"'),source_type:'DTI BNRS search link',search_field:'Business name'},
+      {title:`Yellow Pages Philippines search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:yellow-pages.ph "'+name+'"'),source_type:'Yellow Pages Philippines search link',search_field:'Business contact details'},
+      {title:`BusinessList Philippines search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:businesslist.ph "'+name+'"'),source_type:'BusinessList Philippines search link',search_field:'Business contact details'},
+      {title:`Public Facebook business-page search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:facebook.com "'+name+'"'),source_type:'Public Facebook search link',search_field:'Public business page'},
+      {title:`Public LinkedIn company search for ${name}`,url:'https://www.google.com/search?q='+encodeURIComponent('site:linkedin.com/company "'+name+'"'),source_type:'Public LinkedIn search link',search_field:'Company profile'},
+      {title:`Alibaba supplier search for ${name}`,url:'https://www.alibaba.com/trade/search?SearchText='+encodeURIComponent(name),source_type:'Alibaba search link',search_field:'Supplier directory'},
+      {title:`Global Sources supplier search for ${name}`,url:'https://www.globalsources.com/searchList?query='+encodeURIComponent(name),source_type:'Global Sources search link',search_field:'Supplier directory'}
+    ];
+    const philgepsAwardSearchSource={title:`PhilGEPS Award Notices search for ${name}`,url:'https://philgeps.gov.ph/Indexes/getAmpAwardNotices',source_type:'Official PhilGEPS Award Notices',search_field:'Government award notices'};
+    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field})),philgepsAwardSearchSource,googleSearchSource,mapsSource,...publicDirectorySources];
+    const normaliseFound=(items)=>{const seen=new Set();return items.filter(x=>{const key=String(x.value||'').toLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).map(x=>({value:x.value,source:x.source||null}));};
+    const allPhoneItems=normaliseFound([...supplier.phones.map(value=>({value,source:supplier.sources[0]||null})),...web.phones]);
+    const mobileItems=allPhoneItems.filter(x=>/^(?:\+?63|0)?9\d{9}$/.test(String(x.value).replace(/[\s().-]/g,'')));
+    const telephoneItems=allPhoneItems.filter(x=>!mobileItems.includes(x));
+    const emailItems=normaliseFound([...supplier.emails.map(value=>({value,source:supplier.sources[0]||null})),...web.emails,...snippet.emails.map(value=>({value,source:null}))]);
+    const addressItems=normaliseFound([...supplier.addresses.map(value=>({value,source:supplier.sources[0]||null})),...web.addresses,...snippet.addresses.map(value=>({value,source:null}))]);
+    const websiteItems=normaliseFound(web.websites);
+    const candidates={emails:emailItems.map(x=>x.value),email_details:emailItems,phones:allPhoneItems.map(x=>x.value),telephone:telephoneItems.map(x=>x.value),telephone_details:telephoneItems,mobile:mobileItems.map(x=>x.value),mobile_details:mobileItems,addresses:addressItems.map(x=>x.value),address_details:addressItems,websites:websiteItems.map(x=>x.value),website_details:websiteItems,contact_people:unique([...supplier.contact_people,...web.contact_people.map(x=>x.value)]),contact_person_details:normaliseFound([...supplier.contact_people.map(value=>({value,source:supplier.sources[0]||null})),...web.contact_people]),agencies:unique(agency.names),agency_emails:unique(agency.emails),agency_phones:unique(agency.phones),agency_addresses:unique(agency.addresses),agency_contact_people:unique(agency.contact_people)};
     // Do not write discovered details to the database here. The frontend presents
     // candidates to the user, who can review and save them manually in the supplier editor.
-    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
-  }catch(e){res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});}
+    console.info(`[contact-discovery:${requestId}] completed in ${Date.now()-requestStartedAt}ms; philgeps_rows=${awards.length}; notices_opened=${detailRows.length}; queries=${queries.length}; web_results=${web.results.length}; emails=${candidates.emails.length}; telephones=${candidates.telephone.length}; mobiles=${candidates.mobile.length}; addresses=${candidates.addresses.length}; websites=${candidates.websites.length}; contact_people=${candidates.contact_people.length}; warnings=${warnings.length}`);
+    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,search_engines:['Google public search (best effort)','Yahoo public search (best effort)','Google.com direct search link','Google Maps search link','PhilGEPS','Philippine public directory search links'],public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
+  }catch(e){
+    console.error(`[contact-discovery:${requestId}] fatal error after ${Date.now()-requestStartedAt}ms; name=${e.name}; error=${e.stack||e.message}`);
+    res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});
+  }
+});
+
+// Public supplier submissions are isolated from the approved Supplier Pool.
+const submissionFields=['business_name','business_category','address','email','phone','website','contact_person','contact_source_url','notes'];
+function submissionPayload(body={}) {
+  const out={}; for(const k of submissionFields) out[k]=clean(body[k]).slice(0,k==='notes'?3000:500)||null;
+  return out;
+}
+app.post('/api/supplier-submissions', async (req,res) => {
+  if(!dbRequired(res)) return;
+  const row=submissionPayload(req.body||{});
+  if(!row.business_name) return res.status(400).json({error:'Supplier name is required.'});
+  row.status='Pending'; row.submitted_at=new Date().toISOString(); row.submission_type=clean(req.body?.submission_type)==='update'?'update':'new';
+  const {data,error}=await supabase.from('supplier_submissions').insert(row).select('id,business_name,status,submitted_at').single();
+  if(error) return res.status(500).json({error:'Could not submit supplier record. Confirm the Version 2.6.18 staging database migration was applied. '+error.message});
+  res.status(201).json(data);
+});
+app.get('/api/supplier-submissions', requireAdmin, async (_req,res) => {
+  if(!dbRequired(res)) return;
+  const {data,error}=await supabase.from('supplier_submissions').select('*').eq('status','Pending').order('submitted_at',{ascending:true}).limit(200);
+  if(error) return res.status(500).json({error:error.message}); res.json(data||[]);
+});
+app.post('/api/supplier-submissions/:id/review', requireAdmin, async (req,res) => {
+  if(!dbRequired(res)) return;
+  const decision=clean(req.body?.decision);
+  if(!['approve','reject'].includes(decision)) return res.status(400).json({error:'Decision must be approve or reject.'});
+  const {data:sub,error:loadError}=await supabase.from('supplier_submissions').select('*').eq('id',req.params.id).eq('status','Pending').single();
+  if(loadError||!sub) return res.status(404).json({error:'Pending submission not found or already reviewed.'});
+  if(decision==='reject') {
+    const {data,error}=await supabase.from('supplier_submissions').update({status:'Rejected',reviewed_at:new Date().toISOString(),reviewer_note:clean(req.body?.reviewer_note)||null}).eq('id',sub.id).select().single();
+    if(error) return res.status(500).json({error:error.message}); return res.json({status:'Rejected',submission:data});
+  }
+  const row={}; for(const k of submissionFields) if(sub[k]!==undefined && sub[k]!==null && String(sub[k]).trim()!=='') row[k]=sub[k];
+  row.verification_status='Unverified'; row.verified_by=null; row.verification_method=null; row.verification_reference=null; row.verification_date=null;
+  const {data:existing,error:findError}=await supabase.from('suppliers').select('id').ilike('business_name',sub.business_name).limit(1).maybeSingle();
+  if(findError) return res.status(500).json({error:findError.message});
+  const saved=existing ? await supabase.from('suppliers').update({...row,updated_at:new Date().toISOString()}).eq('id',existing.id).select().single() : await supabase.from('suppliers').insert(row).select().single();
+  if(saved.error) return res.status(500).json({error:saved.error.message});
+  const {error:reviewError}=await supabase.from('supplier_submissions').update({status:'Approved',reviewed_at:new Date().toISOString(),reviewer_note:clean(req.body?.reviewer_note)||null,approved_supplier_id:saved.data.id}).eq('id',sub.id);
+  if(reviewError) return res.status(500).json({error:'Supplier was saved, but submission status update failed: '+reviewError.message});
+  res.json({status:'Approved',supplier:saved.data});
 });
 
 // Supplier profile combines the saved supplier record with its recorded PhilGEPS awards.
@@ -552,6 +833,8 @@ app.get('/api/suppliers', async (req,res) => {
   res.json(data);
 });
 app.post('/api/suppliers', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const b = req.body;
   if (!clean(b.business_name)) return res.status(400).json({error:'Business name is required.'});
@@ -576,6 +859,8 @@ app.get('/api/suppliers/:id', async (req,res) => {
 });
 
 app.put('/api/suppliers/:id', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const b = req.body || {};
   if (!clean(b.business_name)) return res.status(400).json({error:'Business name is required.'});
@@ -593,12 +878,16 @@ app.put('/api/suppliers/:id', async (req,res) => {
 });
 
 app.delete('/api/suppliers/:id', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const { error } = await supabase.from('suppliers').delete().eq('id', req.params.id);
   if (error) return res.status(500).json({error:error.message});
   res.json({deleted:true});
 });
 app.post('/api/prices', async (req,res) => {
+  if (!readSession(req)) return res.status(401).json({error:'Administrator login required.'});
+  if (!safeEqual(req.get('x-csrf-token'), readSession(req).csrf)) return res.status(403).json({error:'Security token missing or expired. Please log in again.'});
   if (!dbRequired(res)) return;
   const b=req.body;
   if (!clean(b.item_name) || !(Number(b.unit_price)>0)) return res.status(400).json({error:'Item name and positive unit price are required.'});
@@ -734,20 +1023,34 @@ async function priceFetchPublicPage(startUrl){
   }return null;
 }
 function parsePriceSearchLinks(html,engine){
-  const out=[];const source=String(html||'');
-  const blocks=source.match(/<item>[\s\S]*?<\/item>/gi)||source.match(/<li[^>]+class=["'][^"']*(?:b_algo|result)[^"']*["'][^>]*>[\s\S]*?<\/li>/gi)||source.match(/<div[^>]+class=["'][^"']*\bresult\b[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*\bresult\b[^"']*["']|$)/gi)||[];
-  for(const b of blocks){let url='',title='';
-    if(engine==='bing-rss'){url=(b.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||'';title=(b.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||'';}
-    else{const m=b.match(/<a[^>]+(?:class=["'][^"']*(?:result__a|b_algo)[^"']*["'][^>]+)?href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);if(m){url=m[1];title=m[2];}}
-    url=priceDecodeHtml(url);title=priceDecodeHtml(title);
-    try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}
-    url=priceSafeUrl(url);if(url&&!out.some(x=>x.url===url))out.push({url,title,engine});
-  }return out;
+  const $=cheerio.load(String(html||''));
+  const out=[];
+  $('a').each((_,el)=>{
+    const a=$(el), h=a.find('h3').first();
+    if(!h.length)return;
+    let url=a.attr('href')||'';
+    try{
+      const u=new URL(url,engine==='yahoo'?'https://search.yahoo.com':'https://www.google.com');
+      if(engine==='yahoo' && u.hostname.endsWith('search.yahoo.com')){
+        url=u.searchParams.get('url')||u.searchParams.get('RU')||'';
+      }else if(engine==='google' && u.hostname==='www.google.com' && u.pathname==='/url'){
+        url=u.searchParams.get('q')||u.searchParams.get('url')||'';
+      }else if(!/^https?:$/.test(u.protocol))return;
+    }catch{return;}
+    url=priceSafeUrl(url);
+    const title=priceDecodeHtml(h.text());
+    if(url&&title&&!out.some(x=>x.url===url))out.push({url,title,engine});
+  });
+  return out.slice(0,8);
 }
 async function priceSearchEngine(engine,query){
-  const url=engine==='bing-rss'?'https://www.bing.com/search?format=rss&q='+encodeURIComponent(query):'https://html.duckduckgo.com/html/?q='+encodeURIComponent(query);
-  const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.2)','Accept':'text/html,application/rss+xml'},signal:AbortSignal.timeout(12000)});
-  if(!r.ok)throw new Error(engine+' HTTP '+r.status);return parsePriceSearchLinks(await r.text(),engine);
+  const base=engine==='yahoo'?'https://search.yahoo.com/search?p=':'https://www.google.com/search?gbv=1&num=8&q=';
+  const url=base+encodeURIComponent(query);
+  const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36','Accept':'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw new Error(engine+' HTTP '+r.status);
+  const html=await r.text();
+  if(/captcha|robot check|unusual traffic|consent\.google\.com/i.test(html))throw new Error(engine+' returned a CAPTCHA or automated-traffic challenge');
+  return parsePriceSearchLinks(html,engine);
 }
 async function getPhpRate(currency){
   if(currency==='PHP')return {rate:1,date:new Date().toISOString().slice(0,10),source:'No conversion needed'};
@@ -769,7 +1072,7 @@ app.post('/api/price-search',async(req,res)=>{
   ];
   const warnings=[],candidates=[];
   for(const query of queries){
-    for(const engine of ['bing-rss','duckduckgo']){
+    for(const engine of ['google','yahoo']){
       try{const found=await priceSearchEngine(engine,query.q);for(const f of found){if(!candidates.some(x=>x.url===f.url))candidates.push({...f,search_region:query.region,priority:query.priority});}}
       catch(e){warnings.push(`${engine}: ${e.message}`);}
     }
@@ -849,41 +1152,9 @@ app.post('/api/price-search',async(req,res)=>{
   const adjustedMedian=adjusted.length?(adjusted.length%2?adjusted[(adjusted.length-1)/2]:(adjusted[adjusted.length/2-1]+adjusted[adjusted.length/2])/2):null;
   const resultsWithEstimate=results.map(result=>({...result,adjustment_rate:0.20,adjustment_amount_php:Number.isFinite(result.php_price)?Number((result.php_price*0.20).toFixed(2)):null,final_estimated_price_php:Number.isFinite(result.php_price)?Number((result.php_price*1.20).toFixed(2)):null}));
 
-  // Version 2.4.2: automatically save every extracted listing with a PHP-equivalent
-  // price. Keep the captured amount (not the 20% estimate) in price_references.
-  // Foreign-currency and verification provenance are retained in the notes field.
-  const autoSave={enabled:true,attempted:0,saved:0,duplicates:0,skipped_unconverted:0,errors:[]};
-  if(supabase){
-    for(const result of resultsWithEstimate){
-      if(!(Number.isFinite(result.php_price)&&result.php_price>0)){autoSave.skipped_unconverted++;continue;}
-      autoSave.attempted++;
-      const itemName=clean(result.item_name||item).slice(0,180);
-      const sourceUrl=priceSafeUrl(result.source_url)||null;
-      const unitPrice=Number(result.php_price.toFixed(2));
-      try{
-        let existingQuery=supabase.from('price_references').select('id').eq('item_name',itemName).eq('unit_price',unitPrice).limit(1);
-        if(sourceUrl)existingQuery=existingQuery.eq('source_url',sourceUrl);
-        else existingQuery=existingQuery.is('source_url',null);
-        const {data:existing,error:lookupError}=await existingQuery;
-        if(lookupError)throw lookupError;
-        if(existing&&existing.length){autoSave.duplicates++;continue;}
-        const provenance=[
-          'Automatically captured by Automatically captured by Cyxhunter Supplier Pulse v2.5.0.',
-          'Original displayed price: '+result.original_price+' '+result.original_currency+'.',
-          result.exchange_rate!=null?'PHP conversion: '+result.exchange_rate+' ('+result.exchange_rate_source+', '+(result.exchange_rate_date||'date unavailable')+').':'',
-          'Evidence: '+(result.evidence_type||'Public product listing')+'.',
-          'Verification: '+(result.verification_status||'Unverified listing — review source before use')+'.',
-          'Source region: '+(result.source_region||'Not stated')+'.',
-          '20% adjustment is estimate-only and is not included in the saved unit price.'
-        ].filter(Boolean).join(' ');
-        const row={item_name:itemName,specifications:specifications||null,unit:unit||null,unit_price:unitPrice,price_type:'Online retail price',source_name:clean(result.seller||result.source_name||'Public website').slice(0,180),source_url:sourceUrl,observed_at:new Date(result.observed_at||Date.now()).toISOString().slice(0,10),notes:provenance};
-        const {error:insertError}=await supabase.from('price_references').insert(row);
-        if(insertError)throw insertError;
-        autoSave.saved++;
-      }catch(e){autoSave.errors.push(String(e.message||e).slice(0,240));}
-    }
-  }else{autoSave.errors.push('Database is not configured; extracted prices were not saved.');}
-  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Every extracted PHP-equivalent listing is automatically saved as an unverified online retail price; repeated identical source/item/price records are skipped. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
+  // Public price search is read-only in v2.6.0. Saving a selected price is a separate admin-only action.
+  const autoSave={enabled:false,attempted:0,saved:0,duplicates:0,skipped_unconverted:0,errors:[]};
+  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Google public search','Yahoo public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Public price searches do not write to the database. Administrators may save selected price references separately after reviewing the evidence. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
 });
 
 const port=process.env.PORT||3000;
