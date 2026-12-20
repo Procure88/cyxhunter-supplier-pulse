@@ -611,7 +611,7 @@ app.post('/api/contact-discovery', async (req,res) => {
       {field:'Website',q:`"${name}" official website`},
       {field:'Contact person',q:`"${name}" contact person OR owner OR manager`}
     ];
-    // Multi-source fallback: Bing RSS and DuckDuckGo HTML are free public search
+    // Multi-source fallback: Google public HTML, Bing RSS and DuckDuckGo HTML are free public search
     // pages (not paid APIs). A failure at one engine never stops the other.
     const querySources=[];
     const parseBingRss = (xml, field) => {
@@ -632,6 +632,26 @@ app.post('/api/contact-discovery', async (req,res) => {
         return {title:decodeHtml(a.text()),url:safePublicHttpUrl(url),snippet:decodeHtml($(el).find('.result__snippet').text()),source_type:'DuckDuckGo public search',search_field:field};
       }).get().filter(x=>x.url&&x.title);
     };
+    const parseGoogle = (html, field) => {
+      const $ = cheerio.load(html);
+      const found = [];
+      $('a').each((_, el) => {
+        const a=$(el), h=a.find('h3').first();
+        if(!h.length) return;
+        let url=a.attr('href')||'';
+        try {
+          const u=new URL(url,'https://www.google.com');
+          if(u.hostname==='www.google.com' && u.pathname==='/url') url=u.searchParams.get('q')||u.searchParams.get('url')||'';
+          else if(!/^https?:$/.test(u.protocol)) return;
+        } catch { return; }
+        const parent=a.closest('div.MjjYud').length?a.closest('div.MjjYud'):a.parent().parent();
+        const snippet=parent.find('div.VwiC3b, div[data-sncf], span').filter((i,n)=>$(n).text().trim().length>35).first().text();
+        const safeUrl=safePublicHttpUrl(url);
+        if(safeUrl) found.push({title:decodeHtml(h.text()),url:safeUrl,snippet:decodeHtml(snippet),source_type:'Google public search',search_field:field});
+      });
+      const seen=new Set();
+      return found.filter(x=>x.title&&!seen.has(x.url)&&seen.add(x.url)).slice(0,5);
+    };
     for (const item of queries) {
       const tasks = [
         (async()=>{
@@ -646,6 +666,15 @@ app.post('/api/contact-discovery', async (req,res) => {
           if(!r.ok) throw new Error('DuckDuckGo HTTP '+r.status);
           return parseDuckDuckGo((await r.text()).slice(0,500000),item.field);
         })().catch(e=>{warnings.push('DuckDuckGo public search unavailable for '+item.field+': '+e.message);console.warn(`[contact-discovery:${requestId}] DuckDuckGo fallback failed; field="${item.field}"; ${e.message}`);return []; })
+,
+        (async()=>{
+          const u='https://www.google.com/search?gbv=1&num=5&q='+encodeURIComponent(item.q);
+          const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36','Accept':'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(5500)});
+          if(!r.ok) throw new Error('Google Search HTTP '+r.status);
+          const html=(await r.text()).slice(0,500000);
+          if(/unusual traffic|captcha|consent.google.com/i.test(html)) throw new Error('Google returned a consent, CAPTCHA, or automated-traffic challenge');
+          return parseGoogle(html,item.field);
+        })().catch(e=>{warnings.push('Google public search unavailable for '+item.field+': '+e.message);console.warn(`[contact-discovery:${requestId}] Google fallback failed; field="${item.field}"; ${e.message}`);return []; })
       ];
       const results=(await Promise.all(tasks)).flat();
       let added=0;
@@ -685,7 +714,11 @@ app.post('/api/contact-discovery', async (req,res) => {
       }
     }));
     const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));
-    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field}))];
+    // Google Maps is provided as a direct supplier-name search link.
+    // Do not scrape Maps pages: listings and contact details must be checked by an administrator.
+    const googleMapsUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(name);
+    const mapsSource={title:`Google Maps search for ${name}`,url:googleMapsUrl,source_type:'Google Maps search link',search_field:'Business location and public listing'};
+    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field})),mapsSource];
     const normaliseFound=(items)=>{const seen=new Set();return items.filter(x=>{const key=String(x.value||'').toLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).map(x=>({value:x.value,source:x.source||null}));};
     const allPhoneItems=normaliseFound([...supplier.phones.map(value=>({value,source:supplier.sources[0]||null})),...web.phones]);
     const mobileItems=allPhoneItems.filter(x=>/^(?:\+?63|0)?9\d{9}$/.test(String(x.value).replace(/[\s().-]/g,'')));
@@ -697,7 +730,7 @@ app.post('/api/contact-discovery', async (req,res) => {
     // Do not write discovered details to the database here. The frontend presents
     // candidates to the user, who can review and save them manually in the supplier editor.
     console.info(`[contact-discovery:${requestId}] completed in ${Date.now()-requestStartedAt}ms; philgeps_rows=${awards.length}; notices_opened=${detailRows.length}; queries=${queries.length}; web_results=${web.results.length}; emails=${candidates.emails.length}; telephones=${candidates.telephone.length}; mobiles=${candidates.mobile.length}; addresses=${candidates.addresses.length}; websites=${candidates.websites.length}; contact_people=${candidates.contact_people.length}; warnings=${warnings.length}`);
-    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,search_engines:['Bing RSS','DuckDuckGo HTML'],public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
+    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,search_engines:['Google public search (best effort)','Google Maps search link','Bing RSS','DuckDuckGo HTML'],public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
   }catch(e){
     console.error(`[contact-discovery:${requestId}] fatal error after ${Date.now()-requestStartedAt}ms; name=${e.name}; error=${e.stack||e.message}`);
     res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});
