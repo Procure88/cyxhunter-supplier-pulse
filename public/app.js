@@ -707,7 +707,6 @@ function supplierPayload() {
 }
 
 function clearSupplierForm() {
-  closeContactCopyWindow();
   [
     'sid', 'sname', 'sbusiness', 'scategory',
     'saddress', 'semail', 'sphone', 'swebsite',
@@ -892,7 +891,6 @@ async function editSupplier(id) {
 
     setText('supplierFormTitle', 'Edit Supplier');
     setVisible($('editMode'), true);
-    renderContactCopyWindow();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -995,67 +993,6 @@ function renderContactResults() {
   $('applyContactCandidates')?.addEventListener('click', applyContactCandidatesToForm);
 }
 
-function ensureContactCopyWindow() {
-  let panel = $('contactCopyWindow');
-  if (panel) return panel;
-  panel = document.createElement('aside');
-  panel.id = 'contactCopyWindow';
-  panel.setAttribute('aria-label', 'Auto contact search copy window');
-  panel.style.cssText = 'position:fixed;right:18px;bottom:18px;width:min(370px,calc(100vw - 28px));max-height:58vh;overflow:auto;z-index:9999;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 12px 36px rgba(15,23,42,.22);padding:12px;display:none;color:#172033;font:13px Arial,sans-serif';
-  document.body.appendChild(panel);
-  return panel;
-}
-
-function closeContactCopyWindow() {
-  const panel = $('contactCopyWindow');
-  if (panel) panel.style.display = 'none';
-}
-
-async function copyContactValue(value, button) {
-  const text = String(value ?? '');
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      const temp = document.createElement('textarea');
-      temp.value = text;
-      temp.style.position = 'fixed';
-      temp.style.opacity = '0';
-      document.body.appendChild(temp);
-      temp.select();
-      const ok = document.execCommand('copy');
-      temp.remove();
-      if (!ok) throw new Error('Clipboard copy was blocked by the browser.');
-    }
-    const old = button?.textContent;
-    if (button) { button.textContent = 'Copied'; button.disabled = true; }
-    setTimeout(() => { if (button) { button.textContent = old || 'Copy'; button.disabled = false; } }, 1200);
-    notify('Contact detail copied. Paste it into the supplier form.', 'success');
-  } catch (error) {
-    notify('Unable to copy automatically. Select and copy the value manually.', 'warning');
-  }
-}
-
-function renderContactCopyWindow() {
-  if (!isAdmin || !editingSupplierId || !contactSearchData || !lastContactSupplier || String(editingSupplierId) !== String(lastContactSupplier.id)) {
-    closeContactCopyWindow();
-    return;
-  }
-  const panel = ensureContactCopyWindow();
-  const rows = contactRows();
-  const sources = contactSearchData.sources || [];
-  const sourceLinks = sources.slice(0, 5).map((s, i) => `<li><a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.title || `Source ${i+1}`)}</a></li>`).join('');
-  const rowsHtml = rows.map((r, i) => `<div style="padding:8px 0;border-top:1px solid #e5e7eb"><div style="font-weight:700;margin-bottom:4px">${esc(r.field)} <span style="font-weight:400;color:#a16207">· Unverified</span></div><div style="overflow-wrap:anywhere;margin-bottom:6px">${esc(r.value)}</div>${r.source?.url ? `<div style="font-size:11px;margin-bottom:6px"><a href="${esc(safeUrl(r.source.url))}" target="_blank" rel="noopener noreferrer">Source: ${esc(r.source.title || r.source.url)}</a></div>` : '<div style="font-size:11px;color:#64748b;margin-bottom:6px">Source not directly associated</div>'}<button type="button" class="btn secondary" data-copy-contact-index="${i}" style="padding:5px 9px;font-size:12px">Copy value</button></div>`).join('');
-  panel.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong style="font-size:14px">Contact Search Results</strong><button type="button" id="closeContactCopyWindow" aria-label="Close" style="border:0;background:transparent;font-size:20px;cursor:pointer">×</button></div><p style="margin:6px 0;color:#64748b;font-size:12px">${esc(contactSearchData.supplier_name)} · ${rows.length} candidate(s)</p><p style="margin:6px 0 10px;color:#92400e;font-size:12px">Unverified results. Check the source before updating the saved record.</p>${rows.length ? rowsHtml : '<p>No contact candidates are available to copy.</p>'}<div style="border-top:1px solid #e5e7eb;padding-top:8px;margin-top:8px"><strong>Source links</strong><ol style="padding-left:20px">${sourceLinks || '<li>No source links returned.</li>'}</ol></div>`;
-  panel.style.display = 'block';
-  panel.querySelector('#closeContactCopyWindow')?.addEventListener('click', closeContactCopyWindow);
-  panel.querySelectorAll('[data-copy-contact-index]').forEach(button => button.addEventListener('click', () => {
-    const index = Number(button.dataset.copyContactIndex);
-    const row = rows[index];
-    if (row) copyContactValue(row.value, button);
-  }));
-}
-
 async function runContactSearch() {
   const select = $('contactSupplierSelect');
   const id = select?.value;
@@ -1074,7 +1011,6 @@ async function runContactSearch() {
     const result = await api('/api/contact-discovery', {method:'POST', body:JSON.stringify({business_name:supplier.business_name})});
     contactSearchData = result;
     renderContactResults();
-    renderContactCopyWindow();
     const count = contactRows().length;
     setContactStatus(`Step 3 of 3: Search complete. ${count} candidate contact detail(s) found. All remain unverified.`, 'success');
   } catch (error) {
