@@ -853,6 +853,7 @@ async function loadPool() {
   try {
     const suppliers = await api('/api/suppliers');
     renderSuppliers(suppliers);
+    await populateContactSupplierOptions();
 
   } catch (error) {
     target.innerHTML = `<p>${esc(error.message)}</p>`;
@@ -924,6 +925,149 @@ async function deleteSupplier(id) {
 
 $('refreshPool')?.addEventListener('click', loadPool);
 $('refreshDatabase')?.addEventListener('click', loadPool);
+
+/* ============================================================
+   AUTO CONTACT SEARCH — 2.6.9
+   Public read/search; no automatic database writes.
+   ============================================================ */
+let contactSearchData = null;
+let lastContactSupplier = null;
+
+function setContactStatus(message, type = 'info') {
+  const el = $('contactSearchStatus');
+  if (!el) return;
+  el.textContent = message;
+  el.dataset.status = type;
+}
+
+async function populateContactSupplierOptions() {
+  const select = $('contactSupplierSelect');
+  if (!select) return;
+  try {
+    const records = await api('/api/suppliers');
+    const prior = select.value;
+    select.innerHTML = '<option value="">Select a saved supplier...</option>' +
+      (records || []).map(r => `<option value="${esc(r.id)}">${esc(r.business_name || 'Unnamed supplier')}${r.address ? ' — ' + esc(r.address) : ''}</option>`).join('');
+    if (prior && [...select.options].some(o => o.value === prior)) select.value = prior;
+  } catch (error) {
+    select.innerHTML = '<option value="">Unable to load suppliers</option>';
+    setContactStatus(error.message, 'error');
+  }
+}
+
+function contactRows() {
+  if (!contactSearchData) return [];
+  const c = contactSearchData.candidates || {};
+  const rows = [];
+  const add = (field, values) => (values || []).forEach(value => rows.push({field, value, status:'Unverified'}));
+  add('Business email', c.emails);
+  add('Telephone', c.telephone?.length ? c.telephone : (c.phones || []).filter(v => !/^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,''))));
+  add('Mobile', c.mobile?.length ? c.mobile : (c.phones || []).filter(v => /^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,''))));
+  add('Office address', c.addresses);
+  add('Website', c.websites);
+  add('Contact person', c.contact_people);
+  return rows;
+}
+
+function renderContactResults() {
+  const target = $('contactSearchResults');
+  if (!target || !contactSearchData) return;
+  const rows = contactRows();
+  const sources = contactSearchData.sources || [];
+  const fieldHtml = rows.length ? rows.map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td><span class="small">${r.status}</span></td></tr>`).join('') : '<tr><td colspan="3">No contact candidates found. Try Search Again later or verify the supplier name/address.</td></tr>';
+  const sourceHtml = sources.length ? sources.map((s,i) => `<li><a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.title || 'Public source ' + (i+1))}</a> <span class="small muted">(${esc(s.source_type || 'Public source')})</span></li>`).join('') : '<li>No source links returned.</li>';
+  const warnings = (contactSearchData.warnings || []).map(x => `<li>${esc(x)}</li>`).join('');
+  target.innerHTML = `<h4>Discovered Contact Details — ${esc(contactSearchData.supplier_name)}</h4>
+    <p class="small muted">Retrieved ${esc(formatDate(contactSearchData.retrieved_at))}. Every candidate remains UNVERIFIED.</p>
+    <div class="table-wrap"><table><thead><tr><th>Field</th><th>Candidate value</th><th>Match status</th></tr></thead><tbody>${fieldHtml}</tbody></table></div>
+    <h4>Source Links (${sources.length})</h4><ol>${sourceHtml}</ol>
+    ${warnings ? `<h4>Search warnings</h4><ul>${warnings}</ul>` : ''}
+    <p class="small muted">PhilGEPS records opened: ${Number(contactSearchData.source_summary?.philgeps_notices_opened || 0)}; public results: ${Number(contactSearchData.source_summary?.public_web_results || 0)}.</p>
+    ${isAdmin ? '<p class="small">Administrator: select “Use reviewed values in supplier form” to transfer candidates for manual review. Saving still requires the normal Save Supplier action.</p><button type="button" class="btn secondary" id="applyContactCandidates">Use reviewed values in supplier form</button>' : ''}`;
+  if ($('downloadContactCsv')) $('downloadContactCsv').disabled = rows.length === 0;
+  if ($('printContactReport')) $('printContactReport').disabled = false;
+  if ($('repeatContactSearch')) $('repeatContactSearch').disabled = false;
+  $('applyContactCandidates')?.addEventListener('click', applyContactCandidatesToForm);
+}
+
+async function runContactSearch() {
+  const select = $('contactSupplierSelect');
+  const id = select?.value;
+  if (!id) { setContactStatus('Select a saved supplier first.', 'warning'); return; }
+  const button = $('runContactSearch');
+  const repeat = $('repeatContactSearch');
+  if (button) { button.disabled = true; button.textContent = 'Searching...'; }
+  if (repeat) repeat.disabled = true;
+  contactSearchData = null;
+  $('contactSearchResults').innerHTML = '<p class="empty">Preparing supplier details and keyword searches...</p>';
+  setContactStatus('Step 1 of 3: Loading saved supplier name and address...', 'info');
+  try {
+    const supplier = await api(`/api/suppliers/${encodeURIComponent(id)}`);
+    lastContactSupplier = supplier;
+    setContactStatus('Step 2 of 3: Searching PhilGEPS and public web sources for email, telephone/mobile, office address, website and contact person. This may take a little time...', 'info');
+    const result = await api('/api/contact-discovery', {method:'POST', body:JSON.stringify({business_name:supplier.business_name, supplier_id:supplier.id, address:supplier.address || ''})});
+    contactSearchData = result;
+    renderContactResults();
+    const count = contactRows().length;
+    setContactStatus(`Step 3 of 3: Search complete. ${count} candidate contact detail(s) found. All remain unverified.`, 'success');
+  } catch (error) {
+    $('contactSearchResults').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+    setContactStatus(error.message, 'error');
+  } finally {
+    if (button) { button.disabled = false; button.textContent = 'Search Now'; }
+    if (repeat) repeat.disabled = !contactSearchData;
+  }
+}
+
+function applyContactCandidatesToForm() {
+  if (!isAdmin || !lastContactSupplier || !contactSearchData) {
+    notify('Administrator login is required to transfer candidates.', 'warning'); return;
+  }
+  const c = contactSearchData.candidates || {};
+  // Only fill blank fields; never overwrite existing saved values.
+  if (!$('semail')?.value && c.emails?.[0]) setValue('semail', c.emails[0]);
+  if (!$('sphone')?.value && c.phones?.[0]) setValue('sphone', c.phones[0]);
+  if (!$('saddress')?.value && c.addresses?.[0]) setValue('saddress', c.addresses[0]);
+  if (!$('swebsite')?.value && c.websites?.[0]) setValue('swebsite', c.websites[0]);
+  if (!$('scontact')?.value && c.contact_people?.[0]) setValue('scontact', c.contact_people[0]);
+  if (!$('ssource')?.value && contactSearchData.sources?.[0]?.url) setValue('ssource', contactSearchData.sources[0].url);
+  editingSupplierId = lastContactSupplier.id;
+  setValue('sid', lastContactSupplier.id);
+  setValue('sname', lastContactSupplier.business_name);
+  setValue('sbusiness', lastContactSupplier.business_name);
+  setText('supplierFormTitle', 'Review Contact Discoveries — Edit Supplier');
+  setText('editMode', 'Review each candidate carefully. Values are not verified until independently checked. Click Save Supplier only after review.');
+  setVisible($('editMode'), true);
+  notify('Candidates copied into blank supplier form fields only. Review before saving.', 'success');
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function downloadContactCsv() {
+  if (!contactSearchData) return;
+  const rows = [['Supplier','Field','Candidate value','Match status','Retrieved at','Source URL']];
+  const sources = contactSearchData.sources || [];
+  contactRows().forEach((r,i) => rows.push([contactSearchData.supplier_name,r.field,r.value,'Unverified',contactSearchData.retrieved_at,sources[i]?.url || sources[0]?.url || '']));
+  const csv = rows.map(row => row.map(v => '"' + String(v ?? '').replace(/"/g,'""') + '"').join(',')).join('\r\n');
+  const blob = new Blob(['\ufeff' + csv], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'cyxhunter-contact-discovery.csv'; a.click(); URL.revokeObjectURL(url);
+}
+
+function printContactReport() {
+  if (!contactSearchData) return;
+  const rows = contactRows().map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td>Unverified</td></tr>`).join('');
+  const sources = (contactSearchData.sources || []).map(s => `<li><a href="${esc(safeUrl(s.url))}">${esc(s.title || s.url)}</a></li>`).join('');
+  const w = window.open('', '_blank');
+  if (!w) { notify('Allow pop-ups to open the printable report.', 'warning'); return; }
+  w.document.write(`<!doctype html><html><head><title>Supplier Contact Search Report</title><style>body{font:14px Arial;padding:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}h1{font-size:20px}</style></head><body><h1>Supplier Contact Search Report</h1><p><b>Supplier:</b> ${esc(contactSearchData.supplier_name)}</p><p><b>Retrieved:</b> ${esc(contactSearchData.retrieved_at)}</p><p>All discovered details are unverified candidates.</p><table><tr><th>Field</th><th>Candidate value</th><th>Status</th></tr>${rows}</table><h2>Sources</h2><ul>${sources}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+}
+
+$('runContactSearch')?.addEventListener('click', runContactSearch);
+$('repeatContactSearch')?.addEventListener('click', runContactSearch);
+$('downloadContactCsv')?.addEventListener('click', downloadContactCsv);
+$('printContactReport')?.addEventListener('click', printContactReport);
+$('contactSupplierSelect')?.addEventListener('focus', populateContactSupplierOptions);
 
 /* ============================================================
    PRICE REFERENCES
