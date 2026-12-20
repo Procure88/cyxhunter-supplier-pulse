@@ -45,7 +45,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.6.12</span>
+    <span class="pill">VERSION 2.6.18</span>
   </div>
   <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
     <span class="status-dot" aria-hidden="true"></span>
@@ -287,20 +287,26 @@
     <section class="panel" id="autoContactSearch" style="margin:20px 0;padding:18px;border:1px solid #d7dde5;border-radius:12px">
       <div class="tag">SUPPLIER POOL TOOL</div>
       <h3>Auto Contact Search</h3>
-      <p class="small muted">Search public sources and PhilGEPS using only the selected saved supplier's business name. Results are unverified until reviewed.</p>
+      <p class="small muted">Search public sources and official PhilGEPS Award Notices using a saved supplier or a manually encoded business name. Results are unverified until reviewed.</p>
       <div class="form-group">
         <label for="contactSupplierSelect">Select Saved Supplier</label>
         <select id="contactSupplierSelect"><option value="">Loading suppliers...</option></select>
       </div>
+      <div class="form-group"><label for="contactSupplierName">Or encode supplier / business name</label><input type="text" id="contactSupplierName" maxlength="160" placeholder="Enter supplier's registered business name"></div>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <button type="button" class="btn" id="runContactSearch">Search Now</button>
         <button type="button" class="btn secondary" id="repeatContactSearch" disabled>Search Again</button>
         <button type="button" class="btn secondary" id="downloadContactCsv" disabled>Download CSV</button>
         <button type="button" class="btn secondary" id="printContactReport" disabled>Printable Report</button>
       </div>
-      <div id="contactSearchStatus" class="notice" role="status" aria-live="polite" style="margin-top:12px">Choose a saved supplier to begin.</div>
+      <div id="contactSearchStatus" class="notice" role="status" aria-live="polite" style="margin-top:12px">Select a saved supplier or encode a supplier name to begin.</div>
       <div id="contactSearchResults" class="results-area" aria-live="polite"><p class="empty">No contact search has been run.</p></div>
-      <p class="small muted">Search access is public and rate-limited. Only administrators can transfer reviewed values to saved supplier records. No discoveries are saved automatically.</p>
+      <p class="small muted">Search access is public and rate-limited. Discovered details are not saved automatically. Public users and administrators may submit supplier records or proposed updates for administrator approval.</p>
+      <div class="divider"></div><h4>Submit Supplier Record / Proposed Update for Approval</h4>
+      <p class="small muted">Submissions remain pending and do not change the official Supplier Pool until an administrator approves them.</p>
+      <div class="form-grid"><div class="form-group"><label for="subBusinessName">Supplier / Business Name *</label><input id="subBusinessName" maxlength="160" required></div><div class="form-group"><label for="subCategory">Business Category</label><input id="subCategory"></div><div class="form-group"><label for="subAddress">Business Address</label><input id="subAddress"></div><div class="form-group"><label for="subEmail">Email</label><input id="subEmail" type="email"></div><div class="form-group"><label for="subPhone">Telephone / Mobile</label><input id="subPhone"></div><div class="form-group"><label for="subWebsite">Website</label><input id="subWebsite" type="url"></div><div class="form-group"><label for="subContact">Contact Person</label><input id="subContact"></div><div class="form-group"><label for="subSource">Supporting Source URL</label><input id="subSource" type="url"></div><div class="form-group"><label for="subType">Submission Type</label><select id="subType"><option value="new">New supplier</option><option value="update">Proposed update to existing supplier</option></select></div><div class="form-group"><label for="subNotes">Notes</label><textarea id="subNotes" rows="2"></textarea></div></div>
+      <button type="button" class="btn" id="submitSupplierForApproval">Submit for Administrator Approval</button><div id="submissionStatus" class="small" role="status"></div>
+      <div id="adminSubmissionQueue" class="admin-only hidden"><h4>Pending Supplier Submissions</h4><button type="button" class="btn secondary" id="refreshSubmissionQueue">Refresh Pending Submissions</button><div id="submissionQueueList"></div></div>
     </section>
 
     <div class="row section-heading">
@@ -462,7 +468,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.6.12 — Copyable Contact Discovery Results / Protected Administrator Database</p>
+    <p>Version 2.6.18 — PhilGEPS Award Notices / Supplier Submission Approval</p>
   </footer>
 </main>
 
