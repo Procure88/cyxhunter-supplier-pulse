@@ -38,6 +38,7 @@
 </head>
 <body>
 <header>
+  <div class="cyx-brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="eyebrow">PHILIPPINE GOVERNMENT PROCUREMENT INTELLIGENCE</div>
   <h1>CYXHUNTER SUPPLIER PULSE</h1>
   <p>Discover suppliers, review government project history, build a supplier database, and monitor market prices.</p>
@@ -45,7 +46,7 @@
     <span class="pill">PHILGEPS AWARD RECORDS</span>
     <span class="pill">SUPPLIER DATABASE</span>
     <span class="pill">PRICE INTELLIGENCE</span>
-    <span class="pill">VERSION 2.6.21</span>
+    <span class="pill">VERSION 2.6.22</span>
   </div>
   <div id="philgepsSourceStatus" class="philgeps-source-status checking" role="status" aria-live="polite">
     <span class="status-dot" aria-hidden="true"></span>
@@ -121,52 +122,54 @@
       A missing result does not prove that a supplier has no government project history.
     </div>
 
-    <div class="form-group">
-      <label for="file">Upload item specifications or procurement documents</label>
-      <input type="file" id="file"
-        accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff">
-      <div class="small muted" id="filemsg">No file selected</div>
-      <button type="button" class="btn secondary" id="extract">
-        Extract Document Text
-      </button>
-      <p class="small muted">
-        Supported formats: PDF, DOCX, XLSX, XLS, TXT, CSV, PNG, JPG and WEBP.
-      </p>
-    </div>
+    <h3 class="discovery-heading">Search PhilGEPS Award Notices</h3>
+    <div class="discovery-grid">
+      <div class="discovery-column discovery-left">
+        <div class="form-group">
+          <label for="file">Upload item specifications or procurement documents</label>
+          <input type="file" id="file"
+            accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp,.tif,.tiff">
+          <div class="small muted" id="filemsg">No file selected</div>
+          <button type="button" class="btn secondary" id="extract">
+            Extract Document Text
+          </button>
+          <p class="small muted">
+            Supported formats: PDF, DOCX, XLSX, XLS, TXT, CSV, PNG, JPG and WEBP.
+          </p>
+        </div>
 
-    <div class="divider"></div>
-    <h3>Search PhilGEPS Award Notices</h3>
+        <div class="form-group">
+          <label for="supplierName">Supplier Name (Optional)</label>
+          <input type="text" id="supplierName"
+            placeholder="Enter supplier or business name">
+          <p class="small muted">
+            Search a specific company's government award history.
+            You may search by item, supplier name, or both.
+          </p>
+        </div>
 
-    <div class="discovery-fields-grid">
-    <div class="form-group">
-      <label for="query">Item / Product Keywords</label>
-      <input type="text" id="query"
-        placeholder="Example: laptop, printer, air conditioning unit, office furniture">
-      <p class="small muted">Enter the product, item, equipment or service you want to find.</p>
-    </div>
+        <div class="row search-actions">
+          <button type="button" class="btn" id="search">Search Government Awards</button>
+          <a class="btn secondary" id="externalSearch"
+            href="https://www.google.com/search?q=Philippines+government+supplier"
+            target="_blank" rel="noopener noreferrer">Search Public Web</a>
+        </div>
+      </div>
 
-    <div class="form-group">
-      <label for="supplierName">Supplier Name (Optional)</label>
-      <input type="text" id="supplierName"
-        placeholder="Enter supplier or business name">
-      <p class="small muted">
-        Search a specific company's government award history.
-        You may search by item, supplier name, or both.
-      </p>
-    </div>
+      <div class="discovery-column discovery-right">
+        <div class="form-group">
+          <label for="query">Item / Product Keywords</label>
+          <input type="text" id="query"
+            placeholder="Example: laptop, printer, air conditioning unit, office furniture">
+          <p class="small muted">Enter the product, item, equipment or service you want to find.</p>
+        </div>
 
-    <div class="form-group discovery-specs">
-      <label for="specs">Item Specifications / Additional Details</label>
-      <textarea id="specs" rows="5"
-        placeholder="Paste or review the extracted technical specifications here."></textarea>
-    </div>
-    </div>
-
-    <div class="row search-actions">
-      <button type="button" class="btn" id="search">Search Government Awards</button>
-      <a class="btn secondary" id="externalSearch"
-        href="https://www.google.com/search?q=Philippines+government+supplier"
-        target="_blank" rel="noopener noreferrer">Search Public Web</a>
+        <div class="form-group">
+          <label for="specs">Item Specifications / Additional Details</label>
+          <textarea id="specs" rows="5"
+            placeholder="Paste or review the extracted technical specifications here."></textarea>
+        </div>
+      </div>
     </div>
 
     <div id="results" class="results-area">
@@ -482,7 +485,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.6.21 — Layout Refinement / PhilGEPS Award Notices / Supplier Submission Approval</p>
+    <p>Version 2.6.22 — Visual Design Refresh</p>
   </footer>
 </main>
 
