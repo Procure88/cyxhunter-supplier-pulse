@@ -674,7 +674,7 @@ header > p { max-width:900px; color:#f1f6fd; font-size:15px; }
 #results { margin-top:18px; padding:14px; }
 footer { position:relative; margin-top:24px; padding:24px clamp(18px,3vw,36px); background:linear-gradient(110deg,#031b32,#082e53 65%,#061d35); border-top:4px solid var(--cyx-gold); }
 footer strong { color:#f2c45c; }
-footer::before { content:"CYXHUNTER\\A SUPPLIER PULSE"; white-space:pre; position:absolute; left:30px; top:50%; transform:translateY(-50%); font-weight:900; font-size:18px; line-height:1.15; color:#fff; border-right:1px solid rgba(255,255,255,.35); padding-right:25px; }
+footer::before { content:"CYXHUNTER\A SUPPLIER PULSE"; white-space:pre; position:absolute; left:30px; top:50%; transform:translateY(-50%); font-weight:900; font-size:18px; line-height:1.15; color:#fff; border-right:1px solid rgba(255,255,255,.35); padding-right:25px; }
 footer p { max-width:760px; margin-left:220px; margin-right:180px; text-align:left; }
 footer p:last-child { margin-top:12px; }
 @media(max-width:900px) {
