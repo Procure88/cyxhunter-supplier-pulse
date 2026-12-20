@@ -611,7 +611,7 @@ app.post('/api/contact-discovery', async (req,res) => {
       {field:'Website',q:`"${name}" official website`},
       {field:'Contact person',q:`"${name}" contact person OR owner OR manager`}
     ];
-    // Multi-source fallback: Google public HTML, Bing RSS and DuckDuckGo HTML are free public search
+    // Multi-source fallback: Google public HTML and Bing RSS are free public search
     // pages (not paid APIs). A failure at one engine never stops the other.
     const querySources=[];
     const parseBingRss = (xml, field) => {
@@ -622,15 +622,6 @@ app.post('/api/contact-discovery', async (req,res) => {
         snippet:decodeHtml($(el).find('description').first().text()),
         source_type:'Bing public search', search_field:field
       })).get().filter(x=>x.url);
-    };
-    const parseDuckDuckGo = (html, field) => {
-      const $ = cheerio.load(html);
-      return $('.result').slice(0,5).map((_,el)=>{
-        const a=$(el).find('a.result__a, a.result-link').first();
-        let url=a.attr('href')||'';
-        try { const u=new URL(url); if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg')) url=decodeURIComponent(u.searchParams.get('uddg')); } catch {}
-        return {title:decodeHtml(a.text()),url:safePublicHttpUrl(url),snippet:decodeHtml($(el).find('.result__snippet').text()),source_type:'DuckDuckGo public search',search_field:field};
-      }).get().filter(x=>x.url&&x.title);
     };
     const parseGoogle = (html, field) => {
       const $ = cheerio.load(html);
@@ -660,13 +651,6 @@ app.post('/api/contact-discovery', async (req,res) => {
           if(!r.ok) throw new Error('Bing RSS HTTP '+r.status);
           return parseBingRss((await r.text()).slice(0,500000),item.field);
         })().catch(e=>{warnings.push('Bing public search unavailable for '+item.field+': '+e.message);console.warn(`[contact-discovery:${requestId}] Bing fallback failed; field="${item.field}"; ${e.message}`);return []; }),
-        (async()=>{
-          const u='https://html.duckduckgo.com/html/?q='+encodeURIComponent(item.q);
-          const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.12)','Accept':'text/html'},signal:AbortSignal.timeout(5500)});
-          if(!r.ok) throw new Error('DuckDuckGo HTTP '+r.status);
-          return parseDuckDuckGo((await r.text()).slice(0,500000),item.field);
-        })().catch(e=>{warnings.push('DuckDuckGo public search unavailable for '+item.field+': '+e.message);console.warn(`[contact-discovery:${requestId}] DuckDuckGo fallback failed; field="${item.field}"; ${e.message}`);return []; })
-,
         (async()=>{
           const u='https://www.google.com/search?gbv=1&num=5&q='+encodeURIComponent(item.q);
           const r=await fetch(u,{headers:{'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36','Accept':'text/html,application/xhtml+xml'},signal:AbortSignal.timeout(5500)});
@@ -705,7 +689,7 @@ app.post('/api/contact-discovery', async (req,res) => {
         const people=[]; const personRe=/(?:contact person|contact name|sales contact|account manager|owner|proprietor)\s*[:：-]\s*([A-Z][A-Za-z.'’-]+(?:\s+[A-Z][A-Za-z.'’-]+){1,3})/g; let personMatch;
         while((personMatch=personRe.exec(txt))!==null) people.push(personMatch[1].trim());
         pushWithSource('contact_people',people);
-        if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(cleanHost)) web.websites.push({value:new URL(r.url).origin,source});
+        if(!/(unusual traffic|captcha|consent\\.google\\.com)/i.test(html)) throw new Error('Google returned a consent, CAPTCHA, or automated-traffic challenge');
         r.page_checked=true;
         console.info(`[contact-discovery:${requestId}] public page checked; host=${host}; elapsed=${Date.now()-pageStartedAt}ms; emails=${c.emails.length}; phones=${c.phones.length}; addresses=${c.addresses.length}`);
       } catch(e) {
@@ -716,9 +700,11 @@ app.post('/api/contact-discovery', async (req,res) => {
     const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));
     // Google Maps is provided as a direct supplier-name search link.
     // Do not scrape Maps pages: listings and contact details must be checked by an administrator.
+    const googleSearchUrl='https://www.google.com/search?q='+encodeURIComponent('"'+name+'" supplier Philippines contact email telephone address website');
+    const googleSearchSource={title:`Google.com search for ${name}`,url:googleSearchUrl,source_type:'Google.com search link',search_field:'Manual Google web search'};
     const googleMapsUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(name);
     const mapsSource={title:`Google Maps search for ${name}`,url:googleMapsUrl,source_type:'Google Maps search link',search_field:'Business location and public listing'};
-    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field})),mapsSource];
+    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field})),googleSearchSource,mapsSource];
     const normaliseFound=(items)=>{const seen=new Set();return items.filter(x=>{const key=String(x.value||'').toLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).map(x=>({value:x.value,source:x.source||null}));};
     const allPhoneItems=normaliseFound([...supplier.phones.map(value=>({value,source:supplier.sources[0]||null})),...web.phones]);
     const mobileItems=allPhoneItems.filter(x=>/^(?:\+?63|0)?9\d{9}$/.test(String(x.value).replace(/[\s().-]/g,'')));
@@ -730,7 +716,7 @@ app.post('/api/contact-discovery', async (req,res) => {
     // Do not write discovered details to the database here. The frontend presents
     // candidates to the user, who can review and save them manually in the supplier editor.
     console.info(`[contact-discovery:${requestId}] completed in ${Date.now()-requestStartedAt}ms; philgeps_rows=${awards.length}; notices_opened=${detailRows.length}; queries=${queries.length}; web_results=${web.results.length}; emails=${candidates.emails.length}; telephones=${candidates.telephone.length}; mobiles=${candidates.mobile.length}; addresses=${candidates.addresses.length}; websites=${candidates.websites.length}; contact_people=${candidates.contact_people.length}; warnings=${warnings.length}`);
-    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,search_engines:['Google public search (best effort)','Google Maps search link','Bing RSS','DuckDuckGo HTML'],public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
+    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,search_engines:['Google public search (best effort)','Google.com direct search link','Google Maps search link','Bing RSS'],public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
   }catch(e){
     console.error(`[contact-discovery:${requestId}] fatal error after ${Date.now()-requestStartedAt}ms; name=${e.name}; error=${e.stack||e.message}`);
     res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});
@@ -973,12 +959,12 @@ function parsePriceSearchLinks(html,engine){
     if(engine==='bing-rss'){url=(b.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||'';title=(b.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||'';}
     else{const m=b.match(/<a[^>]+(?:class=["'][^"']*(?:result__a|b_algo)[^"']*["'][^>]+)?href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);if(m){url=m[1];title=m[2];}}
     url=priceDecodeHtml(url);title=priceDecodeHtml(title);
-    try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}
+    try{const u=new URL(url);if(u.hostname.includes('Public search source')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}
     url=priceSafeUrl(url);if(url&&!out.some(x=>x.url===url))out.push({url,title,engine});
   }return out;
 }
 async function priceSearchEngine(engine,query){
-  const url=engine==='bing-rss'?'https://www.bing.com/search?format=rss&q='+encodeURIComponent(query):'https://html.duckduckgo.com/html/?q='+encodeURIComponent(query);
+  const url=engine==='bing-rss'?'https://www.bing.com/search?format=rss&q='+encodeURIComponent(query):'https://html.Public search source'+encodeURIComponent(query);
   const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.2)','Accept':'text/html,application/rss+xml'},signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw new Error(engine+' HTTP '+r.status);return parsePriceSearchLinks(await r.text(),engine);
 }
@@ -1002,7 +988,7 @@ app.post('/api/price-search',async(req,res)=>{
   ];
   const warnings=[],candidates=[];
   for(const query of queries){
-    for(const engine of ['bing-rss','duckduckgo']){
+    for(const engine of ['bing-rss','Public search source']){
       try{const found=await priceSearchEngine(engine,query.q);for(const f of found){if(!candidates.some(x=>x.url===f.url))candidates.push({...f,search_region:query.region,priority:query.priority});}}
       catch(e){warnings.push(`${engine}: ${e.message}`);}
     }
@@ -1084,7 +1070,7 @@ app.post('/api/price-search',async(req,res)=>{
 
   // Public price search is read-only in v2.6.0. Saving a selected price is a separate admin-only action.
   const autoSave={enabled:false,attempted:0,saved:0,duplicates:0,skipped_unconverted:0,errors:[]};
-  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','DuckDuckGo HTML public search','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Public price searches do not write to the database. Administrators may save selected price references separately after reviewing the evidence. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
+  res.json({query:base,count:resultsWithEstimate.length,results:resultsWithEstimate,auto_save:autoSave,adjustment:{rate:0.20,label:'20% estimate adjustment',method:'Captured PHP-equivalent market price × 1.20',applies_to:'Final estimates only; original saved price references remain unchanged'},summary:converted.length?{low:converted[0],median,high:converted[converted.length-1],sample_count:converted.length}:null,adjusted_summary:adjusted.length?{low:adjusted[0],median:adjustedMedian,high:adjusted[adjusted.length-1],sample_count:adjusted.length}:null,confidence:converted.length>=5?'Moderate':converted.length>=2?'Low':'Insufficient evidence',sources_searched:['Bing RSS public search','Public search source','Public supplier/product pages',...(googleShopping.attempted?['Google Shopping public-page fallback']:[])],google_shopping_fallback:googleShopping,exchange_rate_provider:'Frankfurter',warnings:[...new Set(warnings)].slice(0,8),source:'Free public web search and publicly accessible supplier/product pages',note:'Search prioritizes Philippine suppliers, followed by international sources. Google Shopping is attempted only when earlier sources return no verifiable listings; it is a best-effort public-page fallback, not an official API, and Google may block automated access or change its page structure. A listing is included only when its product title matches the requested item; model-number tokens must match exactly. Prices must have explicit currency evidence. Foreign prices are converted using the latest available published Frankfurter reference rate. If conversion is unavailable, the original amount and currency are retained and no PHP equivalent or adjusted PHP estimate is supplied. Rates are reference rates, not bank or remittance quotes. Public price searches do not write to the database. Administrators may save selected price references separately after reviewing the evidence. Original captured prices are saved, never the 20% adjusted estimate. Verify exact specifications, seller identity, stock, VAT, shipping, warranty and quotation validity. Online listings are indicative only and are not supplier quotations or official procurement estimates.'});
 });
 
 const port=process.env.PORT||3000;
