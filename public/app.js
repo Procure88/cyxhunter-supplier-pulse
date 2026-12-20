@@ -214,6 +214,8 @@ function renderAdminAccess(authenticated, message = '') {
 
   if (!isAdmin) {
     adminCsrfToken = null;
+  } else {
+    loadSubmissionQueue();
   }
 }
 
@@ -927,7 +929,7 @@ $('refreshPool')?.addEventListener('click', loadPool);
 $('refreshDatabase')?.addEventListener('click', loadPool);
 
 /* ============================================================
-   AUTO CONTACT SEARCH — 2.6.12
+   AUTO CONTACT SEARCH — 2.6.18
    Public read/search; no automatic database writes.
    ============================================================ */
 let contactSearchData = null;
@@ -996,19 +998,21 @@ function renderContactResults() {
 async function runContactSearch() {
   const select = $('contactSupplierSelect');
   const id = select?.value;
-  if (!id) { setContactStatus('Select a saved supplier first.', 'warning'); return; }
+  const manualName = $('contactSupplierName')?.value?.trim();
+  if (!id && !manualName) { setContactStatus('Select a saved supplier or encode a supplier name first.', 'warning'); return; }
   const button = $('runContactSearch');
   const repeat = $('repeatContactSearch');
   if (button) { button.disabled = true; button.textContent = 'Searching...'; }
   if (repeat) repeat.disabled = true;
   contactSearchData = null;
   $('contactSearchResults').innerHTML = '<p class="empty">Preparing supplier details and keyword searches...</p>';
-  setContactStatus('Step 1 of 3: Loading the saved supplier business name...', 'info');
+  setContactStatus('Step 1 of 3: Preparing supplier business name...', 'info');
   try {
-    const supplier = await api(`/api/suppliers/${encodeURIComponent(id)}`);
+    const supplier = id ? await api(`/api/suppliers/${encodeURIComponent(id)}`) : null;
     lastContactSupplier = supplier;
-    setContactStatus('Step 2 of 3: Searching PhilGEPS and public sources using the saved supplier name only...', 'info');
-    const result = await api('/api/contact-discovery', {method:'POST', body:JSON.stringify({business_name:supplier.business_name})});
+    const businessName = manualName || supplier?.business_name || '';
+    setContactStatus('Step 2 of 3: Searching PhilGEPS Award Notices and available public sources...', 'info');
+    const result = await api('/api/contact-discovery', {method:'POST', body:JSON.stringify({business_name:businessName})});
     contactSearchData = result;
     renderContactResults();
     const count = contactRows().length;
@@ -1065,6 +1069,23 @@ function printContactReport() {
   w.document.write(`<!doctype html><html><head><title>Supplier Contact Search Report</title><style>body{font:14px Arial;padding:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}h1{font-size:20px}</style></head><body><h1>Supplier Contact Search Report</h1><p><b>Supplier:</b> ${esc(contactSearchData.supplier_name)}</p><p><b>Retrieved:</b> ${esc(contactSearchData.retrieved_at)}</p><p>Searches used the saved supplier business name only. All discovered details are unverified candidates.</p><table><tr><th>Field</th><th>Candidate value</th><th>Source website</th><th>Status</th></tr>${rows}</table><h2>Sources</h2><ul>${sources}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 }
+
+async function submitSupplierForApproval() {
+  const payload={business_name:$('subBusinessName')?.value?.trim(),business_category:$('subCategory')?.value,address:$('subAddress')?.value,email:$('subEmail')?.value,phone:$('subPhone')?.value,website:$('subWebsite')?.value,contact_person:$('subContact')?.value,contact_source_url:$('subSource')?.value,notes:$('subNotes')?.value,submission_type:$('subType')?.value};
+  if(!payload.business_name){notify('Supplier / business name is required.','warning');return;}
+  const btn=$('submitSupplierForApproval'); if(btn){btn.disabled=true;btn.textContent='Submitting...';}
+  try { const result=await api('/api/supplier-submissions',{method:'POST',body:JSON.stringify(payload)}); $('submissionStatus').textContent=`Submitted successfully. Reference: ${result.id}. Status: Pending administrator approval.`; notify('Supplier submission received and pending administrator approval.','success'); ['subBusinessName','subCategory','subAddress','subEmail','subPhone','subWebsite','subContact','subSource','subNotes'].forEach(id=>setValue(id,'')); if(isAdmin) loadSubmissionQueue(); }
+  catch(e){$('submissionStatus').textContent=e.message;notify(e.message,'error');}
+  finally{if(btn){btn.disabled=false;btn.textContent='Submit for Administrator Approval';}}
+}
+async function loadSubmissionQueue(){
+  if(!isAdmin)return; const target=$('submissionQueueList'); if(!target)return; target.textContent='Loading pending submissions...';
+  try { const rows=await api('/api/supplier-submissions'); if(!rows.length){target.textContent='No pending submissions.';return;} target.innerHTML=rows.map(r=>`<article class="supplier-card"><h4>${esc(r.business_name)}</h4><p>${esc(r.submission_type||'new')} · Submitted ${esc(formatDate(r.submitted_at))}</p><p>Address: ${esc(r.address||'—')} | Email: ${esc(r.email||'—')} | Phone: ${esc(r.phone||'—')}</p><p>Website: ${esc(r.website||'—')} | Contact: ${esc(r.contact_person||'—')}</p><p>Source: ${r.contact_source_url?`<a href="${esc(safeUrl(r.contact_source_url))}" target="_blank" rel="noopener">Open source</a>`:'Not supplied'}</p><button class="btn" data-sub-approve="${esc(r.id)}">Approve</button> <button class="btn secondary" data-sub-reject="${esc(r.id)}">Reject</button></article>`).join(''); target.querySelectorAll('[data-sub-approve]').forEach(b=>b.addEventListener('click',()=>reviewSubmission(b.dataset.subApprove,'approve'))); target.querySelectorAll('[data-sub-reject]').forEach(b=>b.addEventListener('click',()=>reviewSubmission(b.dataset.subReject,'reject'))); }
+  catch(e){target.textContent=e.message;}
+}
+async function reviewSubmission(id,decision){ if(!confirm(`${decision==='approve'?'Approve':'Reject'} this supplier submission?`))return; try{await api(`/api/supplier-submissions/${encodeURIComponent(id)}/review`,{method:'POST',body:JSON.stringify({decision})});notify(`Submission ${decision}d.`, 'success');await loadSubmissionQueue();if(decision==='approve'){await loadPool();await loadDashboard();}}catch(e){notify(e.message,'error');}}
+$('submitSupplierForApproval')?.addEventListener('click',submitSupplierForApproval);
+$('refreshSubmissionQueue')?.addEventListener('click',loadSubmissionQueue);
 
 $('runContactSearch')?.addEventListener('click', runContactSearch);
 $('repeatContactSearch')?.addEventListener('click', runContactSearch);
@@ -1361,4 +1382,4 @@ refreshAdminStatus();
 // Expose tab function for compatibility with other page controls.
 window.showTab = showTab;
 
-console.log('Cyxhunter Supplier Pulse 2.6.8 initialized.');
+console.log('Cyxhunter Supplier Pulse 2.6.18 initialized.');
