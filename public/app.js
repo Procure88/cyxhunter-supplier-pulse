@@ -1382,4 +1382,4 @@ refreshAdminStatus();
 // Expose tab function for compatibility with other page controls.
 window.showTab = showTab;
 
-console.log('Cyxhunter Supplier Pulse 2.6.18 initialized.');
+console.log('Cyxhunter Supplier Pulse 2.6.19 initialized.');
