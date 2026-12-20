@@ -437,3 +437,60 @@ footer strong {
 
 /* Version 2.6 administrator visibility */
 .admin-panel{margin-bottom:16px}.admin-only.hidden,.hidden{display:none!important}
+
+
+/* ============================================================
+   CYXHUNTER SUPPLIER PULSE 2.6.19 — VISUAL REFRESH
+   Presentation-only styles. Existing IDs, controls and workflows retained.
+   ============================================================ */
+:root {
+  --navy: #102744;
+  --navy-dark: #091a2e;
+  --blue: #2468c9;
+  --blue-light: #edf4ff;
+  --gold: #d9ad4b;
+  --bg: #f2f5fa;
+  --line: #dce4ef;
+  --radius: 17px;
+  --shadow: 0 8px 28px rgba(17, 39, 68, .065);
+}
+body { background: radial-gradient(circle at 12% 0%, #eaf1fb 0, transparent 30%), var(--bg); color: #1b2d43; }
+header { position: relative; overflow: hidden; padding-top: 38px; padding-bottom: 32px; background: linear-gradient(118deg, #081a30 0%, #102b50 58%, #245b91 100%); }
+header::after { content: ""; position:absolute; width:360px; height:360px; right:-110px; top:-190px; border:1px solid rgba(255,255,255,.12); border-radius:50%; box-shadow:0 0 0 35px rgba(255,255,255,.025),0 0 0 75px rgba(255,255,255,.02); pointer-events:none; }
+header h1 { letter-spacing: .035em; font-weight: 800; }
+.header-meta { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.header-meta .pill { background:rgba(255,255,255,.1); color:#f5f8fc; border:1px solid rgba(255,255,255,.17); padding:7px 11px; }
+.wrap, main { max-width: 1480px; padding-top: 28px; }
+.panel, .card, .supplier-card, .price-card, #results, #dashboardStats { border-color:#e0e7f0; box-shadow:var(--shadow); }
+.panel { padding:clamp(20px,3vw,30px); }
+.panel h2 { letter-spacing:-.025em; }
+.tabs { position:sticky; top:8px; z-index:20; backdrop-filter:blur(12px); background:rgba(255,255,255,.94); border-color:#dfe7f1; }
+.tab { min-height:44px; }
+input, textarea, select { border-color:#cbd6e4; background:#fff; }
+input:hover, textarea:hover, select:hover { border-color:#9fb4cf; }
+button, .btn { box-shadow:0 2px 5px rgba(22,64,120,.08); }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline:3px solid rgba(36,104,201,.25); outline-offset:2px; }
+.notice { border-left:4px solid #d7a63c; }
+.metric span { background:linear-gradient(145deg,#fff,#f5f8fd); }
+.supplier-card, .price-card, .award-card { border-radius:14px; }
+#results { background:#fff; }
+.philgeps-source-status { max-width:760px; border-radius:12px; }
+.daily-inspiration { position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:18px; margin:0 0 20px; padding:24px 26px; overflow:hidden; border:1px solid #e6d7ae; border-radius:19px; background:linear-gradient(112deg,#fffdf7 0%,#fff8e8 58%,#f6edda 100%); box-shadow:0 8px 25px rgba(87,65,25,.07); }
+.daily-inspiration::after { content:""; position:absolute; width:230px; height:230px; right:6%; top:-155px; border:1px solid rgba(171,130,48,.15); border-radius:50%; box-shadow:0 0 0 22px rgba(171,130,48,.035),0 0 0 48px rgba(171,130,48,.025); pointer-events:none; }
+.daily-inspiration-mark { display:grid; place-items:center; width:54px; height:54px; border-radius:16px; color:#805b17; background:#f3e5bd; font-size:28px; }
+.daily-inspiration-content { min-width:0; position:relative; z-index:1; }
+.daily-inspiration-kicker { color:#92702c; font-size:10px; font-weight:850; letter-spacing:.13em; }
+.daily-inspiration h2 { margin:4px 0 7px; color:#253c58; font-size:20px; }
+.daily-inspiration blockquote { margin:0; color:#3b3324; font-family:Georgia,serif; font-size:clamp(17px,2.2vw,23px); line-height:1.45; }
+.daily-verse-reference { margin-top:7px; color:#866323; font-size:13px; font-weight:800; }
+.daily-inspiration p { margin:7px 0 0; color:#75664b; font-size:13px; }
+.daily-verse-button { position:relative; z-index:1; white-space:nowrap; background:#77591d; color:#fffaf0; }
+.daily-verse-button:hover { background:#624815; }
+footer { letter-spacing:.01em; }
+@media(max-width:700px) {
+  .daily-inspiration { grid-template-columns:auto minmax(0,1fr); padding:19px; gap:12px; }
+  .daily-inspiration-mark { width:44px; height:44px; font-size:23px; }
+  .daily-verse-button { grid-column:2; justify-self:start; }
+  .tabs { position:static; }
+}
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition:none !important; animation-duration:.01ms !important; } }
