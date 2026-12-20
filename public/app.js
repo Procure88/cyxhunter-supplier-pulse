@@ -2,7 +2,7 @@
 /* ============================================================
    CYXHUNTER SUPPLIER PULSE
    Frontend Application Script
-   Version: 2.6.22
+   Version: 2.6.23
    Compatible with existing 2.6.x HTML and API routes
 
    FIX:
@@ -1382,4 +1382,4 @@ refreshAdminStatus();
 // Expose tab function for compatibility with other page controls.
 window.showTab = showTab;
 
-console.log('Cyxhunter Supplier Pulse 2.6.22 initialized.');
+console.log('Cyxhunter Supplier Pulse 2.6.23 initialized.');
