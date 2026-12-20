@@ -541,19 +541,31 @@ function extractContactCandidates(text) {
 }
 // Public contact-discovery rate limit: maximum 5 searches per IP per 15 minutes (v2.6.10).
 const contactSearchLimits = new Map();
+let contactDiscoveryRequestCounter = 0;
 app.use('/api/contact-discovery', (req,res,next) => {
+  const startedAt = Date.now();
+  const requestId = `CD-${Date.now()}-${++contactDiscoveryRequestCounter}`;
+  req.contactDiscoveryRequestId = requestId;
+  console.info(`[contact-discovery:${requestId}] HTTP ${req.method} request received`);
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   const now = Date.now();
   const entry = contactSearchLimits.get(ip);
   if (!entry || entry.resetAt <= now) contactSearchLimits.set(ip, {count:1, resetAt:now + 15*60*1000});
-  else if (entry.count >= 5) return res.status(429).json({error:'Contact search limit reached. Please try again after 15 minutes.'});
+  else if (entry.count >= 5) {
+    console.warn(`[contact-discovery:${requestId}] rate limited`);
+    return res.status(429).json({error:'Contact search limit reached. Please try again after 15 minutes.'});
+  }
   else entry.count++;
   if (contactSearchLimits.size > 5000) for (const [key,value] of contactSearchLimits) if (value.resetAt <= now) contactSearchLimits.delete(key);
+  res.on('finish', () => console.info(`[contact-discovery:${requestId}] HTTP ${res.statusCode} finished in ${Date.now()-startedAt}ms`));
   next();
 });
 
 app.post('/api/contact-discovery', async (req,res) => {
+  const requestId = req.contactDiscoveryRequestId || 'CD-unknown';
+  const requestStartedAt = Date.now();
   const name=clean(req.body.business_name).slice(0,160);
+  console.info(`[contact-discovery:${requestId}] handler started; supplier_name_present=${Boolean(name)}`);
   if(!name)return res.status(400).json({error:'Supplier name is required.'});
   const retrievedAt=new Date().toISOString(), supplier={emails:[],phones:[],addresses:[],contact_people:[],sources:[]}, agency={names:[],emails:[],phones:[],addresses:[],contact_people:[],sources:[]}, web={emails:[],phones:[],addresses:[],websites:[],results:[]}, warnings=[];
   const add=(arr,v)=>{if(v&&String(v).trim())arr.push(String(v).trim());};
@@ -561,13 +573,28 @@ app.post('/api/contact-discovery', async (req,res) => {
     let awards=[];
     if(supabase){
       // Match historical PhilGEPS notices using the saved supplier name only.
+      const dbStartedAt = Date.now();
+      console.info(`[contact-discovery:${requestId}] PhilGEPS database lookup started`);
       const r=await supabase.from('government_awards').select('*').ilike('awardee_name',name).order('award_date',{ascending:false}).limit(20);
+      console.info(`[contact-discovery:${requestId}] PhilGEPS database lookup finished in ${Date.now()-dbStartedAt}ms; rows=${r.data?.length || 0}; error=${Boolean(r.error)}`);
       if(r.error)warnings.push(r.error.message);else awards=r.data||[];
+    } else {
+      console.warn(`[contact-discovery:${requestId}] Supabase client unavailable; skipping PhilGEPS database lookup`);
     }
     const detailRows=[];
     for(const a of awards.slice(0,15)){
       const num=a.award_number||a.philgeps_award_id; let d=null;
-      try{if(num||a.source_url)d=await getAwardDetail(num,a.source_url);}catch(e){warnings.push(`Award notice ${num||''}: ${e.message}`);}
+      try{
+        if(num||a.source_url){
+          const detailStartedAt = Date.now();
+          console.info(`[contact-discovery:${requestId}] PhilGEPS notice detail fetch started; notice=${String(num||'unknown')}`);
+          d=await getAwardDetail(num,a.source_url);
+          console.info(`[contact-discovery:${requestId}] PhilGEPS notice detail fetch finished in ${Date.now()-detailStartedAt}ms; notice=${String(num||'unknown')}; found=${Boolean(d)}`);
+        }
+      }catch(e){
+        console.warn(`[contact-discovery:${requestId}] PhilGEPS notice detail fetch failed; notice=${String(num||'unknown')}; error=${e.message}`);
+        warnings.push(`Award notice ${num||''}: ${e.message}`);
+      }
       const r={...(a.raw_record||{}),...a,...(d||{})}; detailRows.push(r);
       add(supplier.addresses,r.supplier_address||r.address||r.awardee_address); add(supplier.emails,r.supplier_email||r.awardee_email||r.email); add(supplier.phones,r.supplier_phone||r.awardee_phone||r.phone); add(supplier.contact_people,r.supplier_contact_person||r.awardee_contact_person||r.contact_person);
       add(agency.names,r.procuring_entity||r.agency_name); add(agency.addresses,r.procuring_entity_address||r.agency_address); add(agency.emails,r.procuring_entity_email||r.agency_email); add(agency.phones,r.procuring_entity_phone||r.agency_phone); add(agency.contact_people,r.procuring_entity_contact_person||r.agency_contact_person);
@@ -585,8 +612,61 @@ app.post('/api/contact-discovery', async (req,res) => {
       {field:'Contact person',q:`"${name}" contact person OR owner OR manager`}
     ];
     const querySources=[];
-    for(const item of queries){try{const rr=await fetch('https://html.duckduckgo.com/html/?q='+encodeURIComponent(item.q),{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.10)','Accept':'text/html'},signal:AbortSignal.timeout(10000)});if(!rr.ok){warnings.push('Public search HTTP '+rr.status+' for '+item.field);continue;}const html=await rr.text();const blocks=html.match(/<div[^>]+class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*result[^"']*["']|$)/gi)||[];for(const b of blocks.slice(0,5)){const m=b.match(/<a[^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)||b.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*(?:result__a|result-link)["'][^>]*>([\s\S]*?)<\/a>/i);if(!m)continue;let url=decodeHtml(m[1]);try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}url=safePublicHttpUrl(url);if(url&&!web.results.some(x=>x.url===url)){const result={title:decodeHtml(m[2]),url,snippet:'',source_type:'Public web search',search_field:item.field};web.results.push(result);querySources.push({field:item.field,url});}}}catch(e){warnings.push('Public search unavailable for '+item.field+': '+e.message);}}
-    for(const r of web.results.slice(0,10)){try{const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)'},signal:AbortSignal.timeout(7000)});if(!page.ok||!(page.headers.get('content-type')||'').includes('text/html'))continue;const html=(await page.text()).slice(0,700000);const txt=decodeHtml(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' '));const c=extractContactCandidates(txt);web.emails.push(...c.emails);web.phones.push(...c.phones);web.addresses.push(...c.addresses);const host=new URL(r.url).hostname.replace(/^www\./,'');if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(host))web.websites.push(new URL(r.url).origin);r.page_checked=true;}catch(e){r.page_check_note='Public page blocked or unavailable.';}}
+    for(const item of queries){
+      const searchStartedAt = Date.now();
+      const searchUrl = 'https://html.duckduckgo.com/html/?q='+encodeURIComponent(item.q);
+      console.info(`[contact-discovery:${requestId}] public search started; field="${item.field}"; host=html.duckduckgo.com; timeout=10000ms`);
+      try{
+        const rr=await fetch(searchUrl,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.10)','Accept':'text/html'},signal:AbortSignal.timeout(10000)});
+        if(!rr.ok){
+          console.warn(`[contact-discovery:${requestId}] public search HTTP ${rr.status}; field="${item.field}"; elapsed=${Date.now()-searchStartedAt}ms`);
+          warnings.push('Public search HTTP '+rr.status+' for '+item.field);
+          continue;
+        }
+        const html=await rr.text();
+        const blocks=html.match(/<div[^>]+class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*result[^"']*["']|$)/gi)||[];
+        let added = 0;
+        for(const b of blocks.slice(0,5)){
+          const m=b.match(/<a[^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)||b.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*(?:result__a|result-link)["'][^>]*>([\s\S]*?)<\/a>/i);
+          if(!m)continue;
+          let url=decodeHtml(m[1]);
+          try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}
+          url=safePublicHttpUrl(url);
+          if(url&&!web.results.some(x=>x.url===url)){
+            const result={title:decodeHtml(m[2]),url,snippet:'',source_type:'Public web search',search_field:item.field};
+            web.results.push(result);querySources.push({field:item.field,url});added++;
+          }
+        }
+        console.info(`[contact-discovery:${requestId}] public search completed; field="${item.field}"; http=${rr.status}; elapsed=${Date.now()-searchStartedAt}ms; parsed_results=${blocks.length}; new_links=${added}`);
+      }catch(e){
+        console.error(`[contact-discovery:${requestId}] public search failed; field="${item.field}"; elapsed=${Date.now()-searchStartedAt}ms; name=${e.name}; error=${e.message}`);
+        warnings.push('Public search unavailable for '+item.field+': '+e.message);
+      }
+    }
+    for(const r of web.results.slice(0,10)){
+      const pageStartedAt = Date.now();
+      let host = 'unknown';
+      try { host = new URL(r.url).hostname; } catch {}
+      console.info(`[contact-discovery:${requestId}] public result page fetch started; host=${host}; timeout=7000ms`);
+      try{
+        const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)'},signal:AbortSignal.timeout(7000)});
+        if(!page.ok||!(page.headers.get('content-type')||'').includes('text/html')){
+          console.warn(`[contact-discovery:${requestId}] public result page skipped; host=${host}; http=${page.status}; content_type=${page.headers.get('content-type')||'unknown'}; elapsed=${Date.now()-pageStartedAt}ms`);
+          continue;
+        }
+        const html=(await page.text()).slice(0,700000);
+        const txt=decodeHtml(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' '));
+        const c=extractContactCandidates(txt);
+        web.emails.push(...c.emails);web.phones.push(...c.phones);web.addresses.push(...c.addresses);
+        const cleanHost=host.replace(/^www\./,'');
+        if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(cleanHost))web.websites.push(new URL(r.url).origin);
+        r.page_checked=true;
+        console.info(`[contact-discovery:${requestId}] public result page checked; host=${host}; elapsed=${Date.now()-pageStartedAt}ms; emails=${c.emails.length}; phones=${c.phones.length}; addresses=${c.addresses.length}`);
+      }catch(e){
+        console.warn(`[contact-discovery:${requestId}] public result page failed; host=${host}; elapsed=${Date.now()-pageStartedAt}ms; name=${e.name}; error=${e.message}`);
+        r.page_check_note='Public page blocked or unavailable.';
+      }
+    }
     const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));web.emails.push(...snippet.emails);web.phones.push(...snippet.phones);web.addresses.push(...snippet.addresses);
     const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type}))];
     const allPhones=unique([...supplier.phones,...web.phones]);
@@ -595,8 +675,12 @@ app.post('/api/contact-discovery', async (req,res) => {
     const candidates={emails:unique([...supplier.emails,...web.emails]),phones:allPhones,telephone:telephonePhones,mobile:mobilePhones,addresses:unique([...supplier.addresses,...web.addresses]),websites:unique(web.websites),contact_people:unique(supplier.contact_people),agencies:unique(agency.names),agency_emails:unique(agency.emails),agency_phones:unique(agency.phones),agency_addresses:unique(agency.addresses),agency_contact_people:unique(agency.contact_people)};
     // Do not write discovered details to the database here. The frontend presents
     // candidates to the user, who can review and save them manually in the supplier editor.
+    console.info(`[contact-discovery:${requestId}] completed in ${Date.now()-requestStartedAt}ms; philgeps_rows=${awards.length}; notices_opened=${detailRows.length}; queries=${queries.length}; web_results=${web.results.length}; emails=${candidates.emails.length}; telephones=${candidates.telephone.length}; mobiles=${candidates.mobile.length}; addresses=${candidates.addresses.length}; websites=${candidates.websites.length}; contact_people=${candidates.contact_people.length}; warnings=${warnings.length}`);
     res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
-  }catch(e){res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});}
+  }catch(e){
+    console.error(`[contact-discovery:${requestId}] fatal error after ${Date.now()-requestStartedAt}ms; name=${e.name}; error=${e.stack||e.message}`);
+    res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});
+  }
 });
 
 // Supplier profile combines the saved supplier record with its recorded PhilGEPS awards.
