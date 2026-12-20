@@ -570,3 +570,31 @@ footer .small { font-size:12px; }
   input, textarea, select { font-size:16px; }
   footer { padding:23px 15px; }
 }
+
+
+/* Version 2.6.21 layout refinement — presentation only. */
+#discover .discovery-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 22px;
+  align-items: start;
+  margin-top: 4px;
+}
+#discover .discovery-fields-grid .form-group { min-width: 0; }
+#discover .discovery-fields-grid .discovery-specs { grid-column: 1 / -1; }
+#discover .search-actions { margin-top: 8px; gap: 12px; }
+#dashboardStats .stat-card { min-height: 122px; padding: 21px 20px 18px 22px; }
+#dashboardStats .stat-card strong { font-size: clamp(29px, 3.1vw, 39px); }
+#dashboardStats .stat-card span { font-size: 14px; }
+.tabs { gap: 10px; padding: 9px; margin-top: 18px; margin-bottom: 24px; }
+.tab { padding: 12px 19px; font-size: 14px; }
+.panel { margin-bottom: 22px; }
+@media (max-width: 700px) {
+  #discover .discovery-fields-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #discover .discovery-fields-grid .discovery-specs { grid-column: auto; }
+  #dashboardStats .stat-card { min-height: 102px; padding: 15px 13px 14px 16px; }
+  #dashboardStats .stat-card strong { font-size: clamp(24px, 6.5vw, 31px); }
+  #dashboardStats .stat-card span { font-size: 12px; }
+  .tabs { gap: 6px; padding: 7px; }
+  .tab { flex: 1 1 auto; padding: 10px 9px; font-size: 12px; text-align: center; }
+}
