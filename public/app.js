@@ -927,7 +927,7 @@ $('refreshPool')?.addEventListener('click', loadPool);
 $('refreshDatabase')?.addEventListener('click', loadPool);
 
 /* ============================================================
-   AUTO CONTACT SEARCH — 2.6.9
+   AUTO CONTACT SEARCH — 2.6.10
    Public read/search; no automatic database writes.
    ============================================================ */
 let contactSearchData = null;
@@ -947,7 +947,7 @@ async function populateContactSupplierOptions() {
     const records = await api('/api/suppliers');
     const prior = select.value;
     select.innerHTML = '<option value="">Select a saved supplier...</option>' +
-      (records || []).map(r => `<option value="${esc(r.id)}">${esc(r.business_name || 'Unnamed supplier')}${r.address ? ' — ' + esc(r.address) : ''}</option>`).join('');
+      (records || []).map(r => `<option value="${esc(r.id)}">${esc(r.business_name || 'Unnamed supplier')}</option>`).join('');
     if (prior && [...select.options].some(o => o.value === prior)) select.value = prior;
   } catch (error) {
     select.innerHTML = '<option value="">Unable to load suppliers</option>';
@@ -974,7 +974,7 @@ function renderContactResults() {
   if (!target || !contactSearchData) return;
   const rows = contactRows();
   const sources = contactSearchData.sources || [];
-  const fieldHtml = rows.length ? rows.map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td><span class="small">${r.status}</span></td></tr>`).join('') : '<tr><td colspan="3">No contact candidates found. Try Search Again later or verify the supplier name/address.</td></tr>';
+  const fieldHtml = rows.length ? rows.map(r => `<tr><td>${esc(r.field)}</td><td>${esc(r.value)}</td><td><span class="small">${r.status}</span></td></tr>`).join('') : '<tr><td colspan="3">No contact candidates found. Try Search Again later or check the saved supplier name.</td></tr>';
   const sourceHtml = sources.length ? sources.map((s,i) => `<li><a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.title || 'Public source ' + (i+1))}</a> <span class="small muted">(${esc(s.source_type || 'Public source')})</span></li>`).join('') : '<li>No source links returned.</li>';
   const warnings = (contactSearchData.warnings || []).map(x => `<li>${esc(x)}</li>`).join('');
   target.innerHTML = `<h4>Discovered Contact Details — ${esc(contactSearchData.supplier_name)}</h4>
@@ -1000,12 +1000,12 @@ async function runContactSearch() {
   if (repeat) repeat.disabled = true;
   contactSearchData = null;
   $('contactSearchResults').innerHTML = '<p class="empty">Preparing supplier details and keyword searches...</p>';
-  setContactStatus('Step 1 of 3: Loading saved supplier name and address...', 'info');
+  setContactStatus('Step 1 of 3: Loading the saved supplier business name...', 'info');
   try {
     const supplier = await api(`/api/suppliers/${encodeURIComponent(id)}`);
     lastContactSupplier = supplier;
-    setContactStatus('Step 2 of 3: Searching PhilGEPS and public web sources for email, telephone/mobile, office address, website and contact person. This may take a little time...', 'info');
-    const result = await api('/api/contact-discovery', {method:'POST', body:JSON.stringify({business_name:supplier.business_name, supplier_id:supplier.id, address:supplier.address || ''})});
+    setContactStatus('Step 2 of 3: Searching PhilGEPS and public sources using the saved supplier name only...', 'info');
+    const result = await api('/api/contact-discovery', {method:'POST', body:JSON.stringify({business_name:supplier.business_name})});
     contactSearchData = result;
     renderContactResults();
     const count = contactRows().length;
@@ -1059,7 +1059,7 @@ function printContactReport() {
   const sources = (contactSearchData.sources || []).map(s => `<li><a href="${esc(safeUrl(s.url))}">${esc(s.title || s.url)}</a></li>`).join('');
   const w = window.open('', '_blank');
   if (!w) { notify('Allow pop-ups to open the printable report.', 'warning'); return; }
-  w.document.write(`<!doctype html><html><head><title>Supplier Contact Search Report</title><style>body{font:14px Arial;padding:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}h1{font-size:20px}</style></head><body><h1>Supplier Contact Search Report</h1><p><b>Supplier:</b> ${esc(contactSearchData.supplier_name)}</p><p><b>Retrieved:</b> ${esc(contactSearchData.retrieved_at)}</p><p>All discovered details are unverified candidates.</p><table><tr><th>Field</th><th>Candidate value</th><th>Status</th></tr>${rows}</table><h2>Sources</h2><ul>${sources}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.write(`<!doctype html><html><head><title>Supplier Contact Search Report</title><style>body{font:14px Arial;padding:28px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}h1{font-size:20px}</style></head><body><h1>Supplier Contact Search Report</h1><p><b>Supplier:</b> ${esc(contactSearchData.supplier_name)}</p><p><b>Retrieved:</b> ${esc(contactSearchData.retrieved_at)}</p><p>Searches used the saved supplier business name only. All discovered details are unverified candidates.</p><table><tr><th>Field</th><th>Candidate value</th><th>Status</th></tr>${rows}</table><h2>Sources</h2><ul>${sources}</ul><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 }
 
