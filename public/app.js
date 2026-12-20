@@ -929,7 +929,7 @@ $('refreshPool')?.addEventListener('click', loadPool);
 $('refreshDatabase')?.addEventListener('click', loadPool);
 
 /* ============================================================
-   AUTO CONTACT SEARCH — 2.6.11
+   AUTO CONTACT SEARCH — 2.6.12
    Public read/search; no automatic database writes.
    ============================================================ */
 let contactSearchData = null;
