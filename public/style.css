@@ -494,3 +494,79 @@ footer { letter-spacing:.01em; }
   .tabs { position:static; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition:none !important; animation-duration:.01ms !important; } }
+
+
+/* ============================================================
+   CYXHUNTER SUPPLIER PULSE 2.6.20 — VISUAL REFINEMENT
+   CSS-only presentation improvements; no application logic changed.
+   ============================================================ */
+:root {
+  --cyx-card-shadow: 0 8px 24px rgba(16,43,80,.075);
+}
+body { font-size: 15.5px; line-height: 1.65; }
+header { padding-top: 32px; padding-bottom: 28px; }
+header > p { font-size: 15px; max-width: 850px; }
+.wrap, main { padding-top: 22px; padding-bottom: 28px; }
+.panel { margin-bottom: 18px; padding: clamp(20px, 2.6vw, 30px); }
+.panel h2 { font-size: clamp(22px, 2.2vw, 29px); line-height: 1.25; }
+.panel h3 { font-size: 17px; line-height: 1.35; }
+.muted, .small { line-height: 1.55; }
+label { font-size: 14px; font-weight: 700; }
+input, textarea, select { min-height: 43px; font-size: 14px; }
+textarea { min-height: 112px; }
+button, .btn { min-height: 42px; font-weight: 700; }
+
+/* Four responsive KPI cards populated by the existing dashboard code. */
+#dashboardStats { margin-top: 16px; background: transparent; border: 0; box-shadow: none; }
+#dashboardStats .dashboard-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+}
+#dashboardStats .stat-card {
+  position: relative; min-width: 0; min-height: 112px; padding: 18px 18px 16px 20px;
+  display: flex; flex-direction: column; justify-content: center; gap: 5px;
+  overflow: hidden; border: 1px solid #dce6f3; border-radius: 16px;
+  background: linear-gradient(145deg,#f7fbff,#eaf3ff);
+  box-shadow: var(--cyx-card-shadow);
+}
+#dashboardStats .stat-card:nth-child(2) { background:linear-gradient(145deg,#f5fcf8,#e8f6ef); border-color:#d2eadc; }
+#dashboardStats .stat-card:nth-child(3) { background:linear-gradient(145deg,#fffaf0,#fbf0d9); border-color:#f0dfb8; }
+#dashboardStats .stat-card:nth-child(4) { background:linear-gradient(145deg,#faf8ff,#efedfc); border-color:#dfdaf5; }
+#dashboardStats .stat-card::before {
+  content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:#3478c8;
+}
+#dashboardStats .stat-card:nth-child(2)::before { background:#26966a; }
+#dashboardStats .stat-card:nth-child(3)::before { background:#c28b25; }
+#dashboardStats .stat-card:nth-child(4)::before { background:#7965b5; }
+#dashboardStats .stat-card strong { color:#102b50; font-size:clamp(25px,2.8vw,34px); font-weight:850; line-height:1.12; letter-spacing:-.035em; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#dashboardStats .stat-card span { color:#40536c; font-size:13px; font-weight:750; line-height:1.35; }
+
+/* Better balance for navigation and content areas. */
+.tabs { gap:8px; padding:8px; border-radius:15px; box-shadow:var(--cyx-card-shadow); }
+.tab { padding:11px 17px; border-radius:10px; font-weight:750; }
+.tab-panel { scroll-margin-top:80px; }
+.notice { padding:12px 15px; border-radius:11px; line-height:1.55; }
+#results, .results-area { border-radius:14px; }
+.daily-inspiration { padding:22px 25px; margin-bottom:18px; }
+.daily-inspiration h2 { font-size:21px; }
+.daily-inspiration p { font-size:14px; line-height:1.5; }
+footer { margin-top:28px; padding:28px clamp(18px,3vw,36px); line-height:1.65; }
+footer p { max-width:980px; margin:8px auto; }
+footer .small { font-size:12px; }
+
+@media (max-width: 900px) {
+  #dashboardStats .dashboard-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  body { font-size:15px; }
+  header { padding:24px 17px; }
+  .wrap, main { padding:15px 12px 22px; }
+  .panel { padding:17px; margin-bottom:14px; }
+  #dashboardStats .dashboard-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  #dashboardStats .stat-card { min-height:96px; padding:14px 12px 13px 15px; border-radius:13px; }
+  #dashboardStats .stat-card strong { font-size:clamp(22px,6vw,28px); }
+  #dashboardStats .stat-card span { font-size:12px; }
+  .daily-inspiration { padding:17px; }
+  .tab { padding:10px 8px; font-size:12px; }
+  input, textarea, select { font-size:16px; }
+  footer { padding:23px 15px; }
+}
