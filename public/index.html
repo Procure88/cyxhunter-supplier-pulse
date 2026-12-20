@@ -223,8 +223,8 @@
       </div>
 
       <div class="form-group">
-        <label for="ssource">Contact Information Source URL</label>
-        <input type="url" id="ssource"
+        <label for="scontactsource">Contact Information Source URL</label>
+        <input type="url" id="scontactsource"
           placeholder="Link to official website, directory or source">
       </div>
     </div>
@@ -283,6 +283,25 @@
     </div>
 
     <div class="divider"></div>
+
+    <section class="panel" id="autoContactSearch" style="margin:20px 0;padding:18px;border:1px solid #d7dde5;border-radius:12px">
+      <div class="tag">SUPPLIER POOL TOOL</div>
+      <h3>Auto Contact Search</h3>
+      <p class="small muted">Search public sources and PhilGEPS using the selected saved supplier's name and address. Results are unverified until reviewed.</p>
+      <div class="form-group">
+        <label for="contactSupplierSelect">Select Saved Supplier</label>
+        <select id="contactSupplierSelect"><option value="">Loading suppliers...</option></select>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn" id="runContactSearch">Search Now</button>
+        <button type="button" class="btn secondary" id="repeatContactSearch" disabled>Search Again</button>
+        <button type="button" class="btn secondary" id="downloadContactCsv" disabled>Download CSV</button>
+        <button type="button" class="btn secondary" id="printContactReport" disabled>Printable Report</button>
+      </div>
+      <div id="contactSearchStatus" class="notice" role="status" aria-live="polite" style="margin-top:12px">Choose a saved supplier to begin.</div>
+      <div id="contactSearchResults" class="results-area" aria-live="polite"><p class="empty">No contact search has been run.</p></div>
+      <p class="small muted">Search access is public and rate-limited. Only administrators can transfer reviewed values to saved supplier records. No discoveries are saved automatically.</p>
+    </section>
 
     <div class="row section-heading">
       <div>
@@ -443,7 +462,7 @@
       requirements through the appropriate official channels.
     </p>
     <p>Developed by Mark Louie Dolot</p>
-    <p>Version 2.6.0 — Public Search / Protected Administrator Database</p>
+    <p>Version 2.6.9 — Auto Contact Search / Protected Administrator Database</p>
   </footer>
 </main>
 
