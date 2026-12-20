@@ -539,6 +539,19 @@ function extractContactCandidates(text) {
   const addresses=[]; const re=/(?:address|office address|business address|registered address|location)\s*[:\-]\s*([^\n|;]{12,220})/gi; let m; while((m=re.exec(t)))addresses.push(m[1].trim());
   return {emails,phones,addresses};
 }
+// Public contact-discovery rate limit: maximum 5 searches per IP per 15 minutes.
+const contactSearchLimits = new Map();
+app.use('/api/contact-discovery', (req,res,next) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = contactSearchLimits.get(ip);
+  if (!entry || entry.resetAt <= now) contactSearchLimits.set(ip, {count:1, resetAt:now + 15*60*1000});
+  else if (entry.count >= 5) return res.status(429).json({error:'Contact search limit reached. Please try again after 15 minutes.'});
+  else entry.count++;
+  if (contactSearchLimits.size > 5000) for (const [key,value] of contactSearchLimits) if (value.resetAt <= now) contactSearchLimits.delete(key);
+  next();
+});
+
 app.post('/api/contact-discovery', async (req,res) => {
   const name=clean(req.body.business_name).slice(0,160), supplierId=clean(req.body.supplier_id);
   if(!name)return res.status(400).json({error:'Supplier name is required.'});
@@ -559,16 +572,28 @@ app.post('/api/contact-discovery', async (req,res) => {
       add(agency.names,r.procuring_entity||r.agency_name); add(agency.addresses,r.procuring_entity_address||r.agency_address); add(agency.emails,r.procuring_entity_email||r.agency_email); add(agency.phones,r.procuring_entity_phone||r.agency_phone); add(agency.contact_people,r.procuring_entity_contact_person||r.agency_contact_person);
       const url=r.source_url||a.source_url;if(url){supplier.sources.push({title:`PhilGEPS award notice ${num||''}`,url,source_type:'PhilGEPS'});agency.sources.push({title:`PhilGEPS procuring entity ${num||''}`,url,source_type:'PhilGEPS'});}
     }
-    const addrHint=unique(supplier.addresses,1)[0]||'', personHint=unique(supplier.contact_people,1)[0]||'';
-    const queries=[`"${name}" Philippines official contact email phone`,`"${name}" ${addrHint} contact email telephone`,...(personHint?[`"${name}" "${personHint}" contact`]:[]),...unique(agency.names,3).map(x=>`"${name}" "${x}" supplier Philippines contact`)];
-    for(const q of queries){try{const rr=await fetch('https://html.duckduckgo.com/html/?q='+encodeURIComponent(q),{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)','Accept':'text/html'},signal:AbortSignal.timeout(10000)});if(!rr.ok){warnings.push('Public search HTTP '+rr.status);continue;}const html=await rr.text();const blocks=html.match(/<div[^>]+class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*result[^"']*["']|$)/gi)||[];for(const b of blocks.slice(0,6)){const m=b.match(/<a[^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)||b.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);if(!m)continue;let url=decodeHtml(m[1]);try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}url=safePublicHttpUrl(url);if(url&&!web.results.some(x=>x.url===url))web.results.push({title:decodeHtml(m[2]),url,snippet:'',source_type:'Public web search'});}}catch(e){warnings.push('Public search unavailable: '+e.message);}}
-    for(const r of web.results.slice(0,6)){try{const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)'},signal:AbortSignal.timeout(7000)});if(!page.ok||!(page.headers.get('content-type')||'').includes('text/html'))continue;const html=(await page.text()).slice(0,700000);const txt=decodeHtml(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' '));const c=extractContactCandidates(txt);web.emails.push(...c.emails);web.phones.push(...c.phones);web.addresses.push(...c.addresses);const host=new URL(r.url).hostname.replace(/^www\./,'');if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(host))web.websites.push(new URL(r.url).origin);r.page_checked=true;}catch(e){r.page_check_note='Public page blocked or unavailable.';}}
+    const addrHint=unique([clean(req.body.address),...supplier.addresses],1)[0]||'', personHint=unique(supplier.contact_people,1)[0]||'';
+    const queries=[
+      {field:'Business email',q:`"${name}" ${addrHint} email contact Philippines`},
+      {field:'Telephone',q:`"${name}" ${addrHint} telephone landline Philippines`},
+      {field:'Mobile',q:`"${name}" ${addrHint} mobile cellphone contact number Philippines`},
+      {field:'Office address',q:`"${name}" ${addrHint} office business registered address Philippines`},
+      {field:'Website',q:`"${name}" official website Philippines`},
+      {field:'Contact person',q:`"${name}" ${personHint} owner manager contact person Philippines`},
+      ...unique(agency.names,2).map(x=>({field:'PhilGEPS cross-check',q:`"${name}" "${x}" supplier contact Philippines`}))
+    ].slice(0,8);
+    const querySources=[];
+    for(const item of queries){try{const rr=await fetch('https://html.duckduckgo.com/html/?q='+encodeURIComponent(item.q),{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.9)','Accept':'text/html'},signal:AbortSignal.timeout(10000)});if(!rr.ok){warnings.push('Public search HTTP '+rr.status+' for '+item.field);continue;}const html=await rr.text();const blocks=html.match(/<div[^>]+class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div[^>]+class=["'][^"']*result[^"']*["']|$)/gi)||[];for(const b of blocks.slice(0,5)){const m=b.match(/<a[^>]+class=["'][^"']*(?:result__a|result-link)[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)||b.match(/<a[^>]+href=["']([^"']+)["'][^>]+class=["'][^"']*(?:result__a|result-link)["'][^>]*>([\s\S]*?)<\/a>/i);if(!m)continue;let url=decodeHtml(m[1]);try{const u=new URL(url);if(u.hostname.includes('duckduckgo.com')&&u.searchParams.has('uddg'))url=decodeURIComponent(u.searchParams.get('uddg'));}catch{}url=safePublicHttpUrl(url);if(url&&!web.results.some(x=>x.url===url)){const result={title:decodeHtml(m[2]),url,snippet:'',source_type:'Public web search',search_field:item.field};web.results.push(result);querySources.push({field:item.field,url});}}}catch(e){warnings.push('Public search unavailable for '+item.field+': '+e.message);}}
+    for(const r of web.results.slice(0,10)){try{const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.3.0)'},signal:AbortSignal.timeout(7000)});if(!page.ok||!(page.headers.get('content-type')||'').includes('text/html'))continue;const html=(await page.text()).slice(0,700000);const txt=decodeHtml(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' '));const c=extractContactCandidates(txt);web.emails.push(...c.emails);web.phones.push(...c.phones);web.addresses.push(...c.addresses);const host=new URL(r.url).hostname.replace(/^www\./,'');if(!/(duckduckgo|google|bing|facebook|linkedin|instagram|youtube|yellowpages|yelp)\./i.test(host))web.websites.push(new URL(r.url).origin);r.page_checked=true;}catch(e){r.page_check_note='Public page blocked or unavailable.';}}
     const snippet=extractContactCandidates(web.results.map(x=>x.title+' '+x.snippet).join('\n'));web.emails.push(...snippet.emails);web.phones.push(...snippet.phones);web.addresses.push(...snippet.addresses);
     const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type}))];
-    const candidates={emails:unique([...supplier.emails,...web.emails]),phones:unique([...supplier.phones,...web.phones]),addresses:unique([...supplier.addresses,...web.addresses]),websites:unique(web.websites),contact_people:unique(supplier.contact_people),agencies:unique(agency.names),agency_emails:unique(agency.emails),agency_phones:unique(agency.phones),agency_addresses:unique(agency.addresses),agency_contact_people:unique(agency.contact_people)};
+    const allPhones=unique([...supplier.phones,...web.phones]);
+    const mobilePhones=allPhones.filter(v=>/^(?:\+?63|0)?9\d{9}$/.test(String(v).replace(/[\s().-]/g,'')));
+    const telephonePhones=allPhones.filter(v=>!mobilePhones.includes(v));
+    const candidates={emails:unique([...supplier.emails,...web.emails]),phones:allPhones,telephone:telephonePhones,mobile:mobilePhones,addresses:unique([...supplier.addresses,...web.addresses]),websites:unique(web.websites),contact_people:unique(supplier.contact_people),agencies:unique(agency.names),agency_emails:unique(agency.emails),agency_phones:unique(agency.phones),agency_addresses:unique(agency.addresses),agency_contact_people:unique(agency.contact_people)};
     // Do not write discovered details to the database here. The frontend presents
     // candidates to the user, who can review and save them manually in the supplier editor.
-    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
+    res.json({supplier_name:name,retrieved_at:retrievedAt,source_summary:{philgeps_award_records:awards.length,philgeps_notices_opened:detailRows.length,public_search_queries:queries.length,public_web_results:web.results.length},candidates,results:web.results,sources,warnings,notice:'Public-source contact details are candidate information only. Nothing is saved automatically; review and confirm each value before saving it in the supplier editor.'});
   }catch(e){res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});}
 });
 
