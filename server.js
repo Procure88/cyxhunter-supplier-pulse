@@ -692,7 +692,7 @@ app.post('/api/contact-discovery', async (req,res) => {
       const pageStartedAt=Date.now(); let host='unknown';
       try { host=new URL(r.url).hostname; } catch {}
       try {
-        const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.12)'},signal:AbortSignal.timeout(4500),redirect:'follow'});
+        const page=await fetch(r.url,{headers:{'User-Agent':'Mozilla/5.0 (compatible; CyxhunterSupplierPulse/2.6.18)'},signal:AbortSignal.timeout(4500),redirect:'follow'});
         if(!page.ok||!/(text\/html|application\/xhtml\+xml)/i.test(page.headers.get('content-type')||'')){
           r.page_check_note='Page unavailable, blocked, or not HTML.'; return;
         }
@@ -732,7 +732,8 @@ app.post('/api/contact-discovery', async (req,res) => {
       {title:`Alibaba supplier search for ${name}`,url:'https://www.alibaba.com/trade/search?SearchText='+encodeURIComponent(name),source_type:'Alibaba search link',search_field:'Supplier directory'},
       {title:`Global Sources supplier search for ${name}`,url:'https://www.globalsources.com/searchList?query='+encodeURIComponent(name),source_type:'Global Sources search link',search_field:'Supplier directory'}
     ];
-    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field})),googleSearchSource,mapsSource,...publicDirectorySources];
+    const philgepsAwardSearchSource={title:`PhilGEPS Award Notices search for ${name}`,url:'https://philgeps.gov.ph/Indexes/getAmpAwardNotices',source_type:'Official PhilGEPS Award Notices',search_field:'Government award notices'};
+    const sources=[...supplier.sources,...agency.sources,...web.results.map(r=>({title:r.title||'Public web result',url:r.url,source_type:r.source_type,search_field:r.search_field})),philgepsAwardSearchSource,googleSearchSource,mapsSource,...publicDirectorySources];
     const normaliseFound=(items)=>{const seen=new Set();return items.filter(x=>{const key=String(x.value||'').toLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).map(x=>({value:x.value,source:x.source||null}));};
     const allPhoneItems=normaliseFound([...supplier.phones.map(value=>({value,source:supplier.sources[0]||null})),...web.phones]);
     const mobileItems=allPhoneItems.filter(x=>/^(?:\+?63|0)?9\d{9}$/.test(String(x.value).replace(/[\s().-]/g,'')));
@@ -749,6 +750,47 @@ app.post('/api/contact-discovery', async (req,res) => {
     console.error(`[contact-discovery:${requestId}] fatal error after ${Date.now()-requestStartedAt}ms; name=${e.name}; error=${e.stack||e.message}`);
     res.status(500).json({error:'Contact discovery failed: '+e.message,warnings});
   }
+});
+
+// Public supplier submissions are isolated from the approved Supplier Pool.
+const submissionFields=['business_name','business_category','address','email','phone','website','contact_person','contact_source_url','notes'];
+function submissionPayload(body={}) {
+  const out={}; for(const k of submissionFields) out[k]=clean(body[k]).slice(0,k==='notes'?3000:500)||null;
+  return out;
+}
+app.post('/api/supplier-submissions', async (req,res) => {
+  if(!dbRequired(res)) return;
+  const row=submissionPayload(req.body||{});
+  if(!row.business_name) return res.status(400).json({error:'Supplier name is required.'});
+  row.status='Pending'; row.submitted_at=new Date().toISOString(); row.submission_type=clean(req.body?.submission_type)==='update'?'update':'new';
+  const {data,error}=await supabase.from('supplier_submissions').insert(row).select('id,business_name,status,submitted_at').single();
+  if(error) return res.status(500).json({error:'Could not submit supplier record. Confirm the Version 2.6.18 staging database migration was applied. '+error.message});
+  res.status(201).json(data);
+});
+app.get('/api/supplier-submissions', requireAdmin, async (_req,res) => {
+  if(!dbRequired(res)) return;
+  const {data,error}=await supabase.from('supplier_submissions').select('*').eq('status','Pending').order('submitted_at',{ascending:true}).limit(200);
+  if(error) return res.status(500).json({error:error.message}); res.json(data||[]);
+});
+app.post('/api/supplier-submissions/:id/review', requireAdmin, async (req,res) => {
+  if(!dbRequired(res)) return;
+  const decision=clean(req.body?.decision);
+  if(!['approve','reject'].includes(decision)) return res.status(400).json({error:'Decision must be approve or reject.'});
+  const {data:sub,error:loadError}=await supabase.from('supplier_submissions').select('*').eq('id',req.params.id).eq('status','Pending').single();
+  if(loadError||!sub) return res.status(404).json({error:'Pending submission not found or already reviewed.'});
+  if(decision==='reject') {
+    const {data,error}=await supabase.from('supplier_submissions').update({status:'Rejected',reviewed_at:new Date().toISOString(),reviewer_note:clean(req.body?.reviewer_note)||null}).eq('id',sub.id).select().single();
+    if(error) return res.status(500).json({error:error.message}); return res.json({status:'Rejected',submission:data});
+  }
+  const row={}; for(const k of submissionFields) if(sub[k]!==undefined && sub[k]!==null && String(sub[k]).trim()!=='') row[k]=sub[k];
+  row.verification_status='Unverified'; row.verified_by=null; row.verification_method=null; row.verification_reference=null; row.verification_date=null;
+  const {data:existing,error:findError}=await supabase.from('suppliers').select('id').ilike('business_name',sub.business_name).limit(1).maybeSingle();
+  if(findError) return res.status(500).json({error:findError.message});
+  const saved=existing ? await supabase.from('suppliers').update({...row,updated_at:new Date().toISOString()}).eq('id',existing.id).select().single() : await supabase.from('suppliers').insert(row).select().single();
+  if(saved.error) return res.status(500).json({error:saved.error.message});
+  const {error:reviewError}=await supabase.from('supplier_submissions').update({status:'Approved',reviewed_at:new Date().toISOString(),reviewer_note:clean(req.body?.reviewer_note)||null,approved_supplier_id:saved.data.id}).eq('id',sub.id);
+  if(reviewError) return res.status(500).json({error:'Supplier was saved, but submission status update failed: '+reviewError.message});
+  res.json({status:'Approved',supplier:saved.data});
 });
 
 // Supplier profile combines the saved supplier record with its recorded PhilGEPS awards.
